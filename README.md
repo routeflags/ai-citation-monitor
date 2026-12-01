@@ -1,5 +1,9 @@
 # AI Citation Monitor (`aicm`)
 
+<a href="https://www.codehype.ai/product/ai-citation-monitor?utm_source=codehype_badge" target="_blank" rel="noopener noreferrer">
+  <img src="https://www.codehype.ai/badges/ai-citation-monitor.svg?variant=find-us&v=20" alt="Featured on CodeHype" width="180" height="65" loading="lazy" decoding="async" style="display:inline-block;border:0;width:100%;max-width:180px;height:auto;max-height:65px;" />
+</a>
+
 ![AI Citation Monitor: the CLI title card over its own metrics — citation rate, brand mentions, competitor comparison, trends](docs/assets/hero.png)
 
 **Measure how often AI-generated answers cite your website—reproducibly, from the command line.**
