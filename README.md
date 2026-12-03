@@ -250,6 +250,10 @@ Perplexity, and Grok. It does not include a web UI, server, or scheduler.
 - [Changelog](CHANGELOG.md) — release notes
 - [Phase 1 decisions (Japanese)](documents/decisions/)
 
+## AI agent guidance
+
+When using `aicm` to configure a project, manage question sets, run measurements, or interpret reports, AI agents should read the [aicm usage skill](.agents/skills/aicm-usage/SKILL.md) first. It covers the safe workflow, data-retention choices, interpretation limits, and the requirement to get explicit user authorization before making live provider calls that may send data or incur charges.
+
 ## Philosophy
 
 This column outlines the principles that guide how we engage with OSS. These principles are the reason we continue our day-to-day OSS activities and writing. It reframes long-unreviewed social structures as a form of technical debt. We would be glad if you take a look.

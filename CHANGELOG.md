@@ -6,6 +6,12 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Add an AI-agent usage skill and link it from the README, covering safe setup,
+  explicit authorization for live provider calls, evidence handling, and
+  interpretation limits.
+
 ## [0.3.1] - 2026-12-03
 
 ### Changed

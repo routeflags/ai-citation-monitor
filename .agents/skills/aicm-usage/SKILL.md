@@ -1,0 +1,67 @@
+---
+name: aicm-usage
+description: Use AI Citation Monitor to plan, run, and interpret sample-based AI citation measurements. Use when an agent is asked to configure aicm, manage question sets, collect provider answers, or inspect reports and evidence.
+---
+
+# Use AI Citation Monitor
+
+Use `aicm` as a sample-based measurement tool, not as a source of general AI search rankings. Follow the repository's [CLI reference](../../../docs/cli-reference.md), [metrics definitions](../../../docs/metrics.md), [provider notes](../../../docs/providers.md), and [configuration example](../../../examples/config.toml) when details matter.
+
+## Before changing or measuring anything
+
+1. Inspect the available command and version with `aicm --help` and `aicm version`. Do not assume a model name or provider capability; consult the provider's current documentation or ask the user to choose a supported model.
+2. Confirm the intended site, own domain, language/market, brand terms, competitor domains, question set, database path, and report destination from user-provided or project-owned sources. Treat `examples/` as samples, not production inputs. Do not invent business facts.
+3. Do not overwrite an existing `aicm.toml`, database, question set, or report. Inspect first and ask before replacing or initializing project data.
+4. Keep API keys out of config files, command history, logs, issues, and Git. Configuration stores only environment-variable names. Never print or request the secret value in chat; if a key is missing, tell the user which provider variable they need to supply.
+5. A live run sends prompts and site/business context to a third-party provider and may incur charges. **Never make live provider calls unless the user has explicitly authorized the specific provider/model, question scope, and run.** A configured key or a previous approval is not authorization for a new run.
+
+## Safe measurement workflow
+
+1. Review the question set and confirm that edits to question text also update its `version` or `set_version`; changing wording changes the measurement identity.
+2. Validate before importing or running:
+
+   ```sh
+   aicm questions import --file questions.yml --check --strict
+   ```
+
+   `--check` writes nothing. Use `--dry-run` on import if you need to inspect the proposed write; do not persist a question-set change without user approval.
+3. Plan the exact run without network access or credentials:
+
+   ```sh
+   aicm run --provider openai --model MODEL --stage smoke --repeat 1 --dry-run
+   ```
+
+   Replace `MODEL` only with a user-selected or verified supported model. Review the target, planned calls, conditions, and storage mode. If the planned calls or storage differ from the user's authorization, stop and ask.
+4. Only after explicit authorization, run the approved scope. Keep the provider, model, stage, repeat count, and session deliberate. Prefer a small smoke run first; use `--limit` when the user has asked for a subset. `--yes` bypasses the interactive confirmation only; it does not grant authorization.
+5. Inspect the result, then verify recorded evidence:
+
+   ```sh
+   aicm report --period 30d
+   aicm verify
+   ```
+
+   Use `aicm compare` or `aicm trends` only with comparable measurement conditions. Keep provider/model/stage consistent when evaluating changes.
+
+## Data, retries, and interpretation
+
+- Full storage is the default and retains answer text and provider JSON (with credential redaction). If the database will be committed, shared, or otherwise must not retain response bodies, use `--store hash-only` or set `store_answer_body = false` before the run. Hash-only preserves aggregate metrics but prevents later inspection of answer text and verification of the hash against the body.
+- Runs are resumable: the same recorded conditions and session are skipped, including failures. Do not rerun casually. After fixing a failed call, use a new `--session` only when the user authorizes a new measurement; this creates a new measurement condition and may incur another charge.
+- Keep exports and reports derived from the database. Do not overwrite existing outputs without approval. Use `aicm export --format json|jsonl|csv` when structured data is requested.
+- Rates describe only the configured questions, providers, models, stages, settings, and observed runs. Always retain denominators: `n = 0` means “not measured,” not 0% visibility. Do not present samples as rankings, benchmarks, causal evidence, or guaranteed provider behavior. Mention `mixed_conditions` and other comparability warnings rather than collapsing incompatible groups.
+- A recorded failure and citation observability are separate; an answer without observable citation metadata is not proof that a provider searched and rejected the site.
+
+## Common commands
+
+```sh
+aicm init --non-interactive --site-id SITE --own-domain example.com --brand-terms "Brand"
+aicm questions import --file questions.yml --check --strict
+aicm questions list
+aicm run --provider openai --model MODEL --stage smoke --repeat 1 --dry-run
+aicm report --period 30d
+aicm compare --period 30d --baseline previous
+aicm trends --interval weekly --period 90d
+aicm verify
+aicm export --format jsonl --out export.jsonl
+```
+
+`init` writes configuration/database state. Confirm paths and existing files before using it. See `aicm --help` and `docs/cli-reference.md` for exact flags and exit codes.
