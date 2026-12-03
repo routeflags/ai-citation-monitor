@@ -359,6 +359,10 @@ func (h *harness) query(sqlText string) *sqlHandle {
 	if err != nil {
 		h.t.Fatalf("open db: %v", err)
 	}
+	// Close before the temporary directory is removed: Windows refuses to
+	// unlink a database file that still has an open handle, and t.TempDir's
+	// cleanup (registered earlier) runs after this one.
+	h.t.Cleanup(func() { _ = db.Close() })
 	return &sqlHandle{db: db, t: h.t, query: sqlText}
 }
 

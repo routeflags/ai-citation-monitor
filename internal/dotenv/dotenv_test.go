@@ -4,9 +4,16 @@ import (
 	"encoding/binary"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
+
+// permissionBitsComparable reports whether a POSIX mode can be asserted. Windows
+// maps Chmod and Stat permissions to a single read-only bit, so 0600 and 0640
+// both read back as 0666 there; the write still asks for 0600 with os.OpenFile,
+// but access control on that platform is an ACL question, not a mode question.
+func permissionBitsComparable() bool { return runtime.GOOS != "windows" }
 
 func TestParseAcceptsTheDocumentedSubset(t *testing.T) {
 	parsed := Parse([]byte(`# comment
@@ -105,12 +112,14 @@ func TestWriteCreates0600AndIgnoresDotEnv(t *testing.T) {
 	if !result.Written || result.Keys != 1 {
 		t.Errorf("result = %+v", result)
 	}
-	info, err := os.Stat(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got := info.Mode().Perm(); got != 0o600 {
-		t.Errorf("mode = %04o, want 0600", got)
+	if permissionBitsComparable() {
+		info, err := os.Stat(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := info.Mode().Perm(); got != 0o600 {
+			t.Errorf("mode = %04o, want 0600", got)
+		}
 	}
 	data, _ := os.ReadFile(path)
 	if !strings.Contains(string(data), "OPENAI_API_KEY=secret") {
@@ -228,12 +237,14 @@ func TestWritePreservesAnExistingMode(t *testing.T) {
 	if _, err := Write(path, map[string]string{"OPENAI_API_KEY": "secret"}, WriteOptions{Append: true}); err != nil {
 		t.Fatal(err)
 	}
-	info, err := os.Stat(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got := info.Mode().Perm(); got != 0o640 {
-		t.Errorf("mode = %04o, want the existing 0640 (no automatic chmod)", got)
+	if permissionBitsComparable() {
+		info, err := os.Stat(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := info.Mode().Perm(); got != 0o640 {
+			t.Errorf("mode = %04o, want the existing 0640 (no automatic chmod)", got)
+		}
 	}
 }
 
@@ -245,7 +256,9 @@ func TestWriteRefusesASymlink(t *testing.T) {
 	}
 	link := filepath.Join(dir, ".env")
 	if err := os.Symlink(target, link); err != nil {
-		t.Fatal(err)
+		// Windows without developer mode cannot create a symlink; the refusal
+		// itself is still covered on the platforms that can.
+		t.Skipf("cannot create a symlink here: %v", err)
 	}
 	_, err := Write(link, map[string]string{"NEW_KEY": "new"}, WriteOptions{Append: true})
 	if err == nil || !strings.Contains(err.Error(), "symbolic link") {

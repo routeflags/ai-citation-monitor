@@ -790,7 +790,9 @@ func TestInitRefusesASymlinkDotEnv(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := os.Symlink(target, filepath.Join(f.dir, ".env")); err != nil {
-		t.Fatal(err)
+		// Windows without developer mode cannot create a symlink; the refusal
+		// itself is still covered on the platforms that can.
+		t.Skipf("cannot create a symlink here: %v", err)
 	}
 	f.input = strings.Join([]string{
 		"example-wiki", "wiki.example.org", "Example Wiki", "ja-JP",
