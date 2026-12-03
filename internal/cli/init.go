@@ -44,6 +44,8 @@ type initOptions struct {
 	questionsOut   string
 	noQuestions    bool
 	forceQuestions bool
+	dotenvAppend   bool
+	dotenvReplace  bool
 	setVersion     string
 	// setVersionExplicit is true when the operator passed --set-version. Without
 	// it, replacing a changed set bumps the existing version instead of reusing it.
@@ -70,7 +72,12 @@ row, skips questions, and says so. Existing config and question files are kept
 unless --force / --force-questions says otherwise. Replacing a changed set bumps
 an existing X.Y.Z set_version (or use --set-version explicitly).
 
-Credentials are never written: the configuration stores the NAME of the
+In a terminal, init also asks for each provider's API key with hidden input
+(Enter skips). Values are written to .env with 0600, never to aicm.toml. An
+existing .env is changed only with --dotenv-append or --dotenv-replace, a
+tracked or symbolic-link .env is refused, and .env is added to .gitignore.
+
+Credentials are never written to the configuration: it stores the NAME of the
 environment variable that carries the key (for example OPENAI_API_KEY).`,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return a.runInit(cmd, opts)
@@ -95,6 +102,8 @@ environment variable that carries the key (for example OPENAI_API_KEY).`,
 	flags.StringVar(&opts.questionsOut, "questions-out", "", "where init writes interactively entered questions (default: questions.yml beside the config)")
 	flags.BoolVar(&opts.noQuestions, "no-questions", false, "do not create or import a question set")
 	flags.BoolVar(&opts.forceQuestions, "force-questions", false, "overwrite an existing file at the generated questions path")
+	flags.BoolVar(&opts.dotenvAppend, "dotenv-append", false, "update/append the entered API keys in an existing .env")
+	flags.BoolVar(&opts.dotenvReplace, "dotenv-replace", false, "replace an existing .env with only the entered API keys")
 	flags.StringVar(&opts.setVersion, "set-version", "1.0.0", "set_version for the generated set (default 1.0.0; a changed replacement bumps the existing X.Y.Z)")
 	return cmd
 }
@@ -122,6 +131,9 @@ func (a *App) runInitMode(cmd *cobra.Command, opts initOptions, interactive bool
 	if err := validateInitOptions(opts, interactive); err != nil {
 		return err
 	}
+	if a.dotEnvDisabled() && (opts.dotenvAppend || opts.dotenvReplace) {
+		return failf(ExitConfig, "usage", "--dotenv-append/--dotenv-replace cannot be combined with --no-dotenv / AICM_NO_DOTENV")
+	}
 	if _, err := os.Stat(path); err == nil && !opts.force {
 		return failf(ExitConfig, "config_exists",
 			"%s already exists; pass --force to overwrite it", path)
@@ -135,13 +147,9 @@ func (a *App) runInitMode(cmd *cobra.Command, opts initOptions, interactive bool
 	// pressing Enter keeps. The examples shown as (e.g. ...) are never defaults.
 	cfg.ApplyDefaults()
 
-	var entered []question.Question
-	if interactive {
-		var err error
-		entered, err = a.prompt(cfg, opts.noQuestions || opts.questionsFile != "")
-		if err != nil {
-			return err
-		}
+	entered, keys, err := a.collectInitAnswers(cfg, opts, interactive)
+	if err != nil {
+		return err
 	}
 	applyInitFlags(cmd, cfg, opts)
 	cfg.ApplyDefaults()
@@ -160,6 +168,10 @@ func (a *App) runInitMode(cmd *cobra.Command, opts initOptions, interactive bool
 	if err != nil {
 		return err
 	}
+	dotenvResult, err := a.writeInitDotenv(keys, opts)
+	if err != nil {
+		return err
+	}
 
 	if err := config.Save(path, cfg); err != nil {
 		return failf(ExitConfig, "config_write_failed", "cannot write %s: %v", path, err)
@@ -174,6 +186,23 @@ func (a *App) runInitMode(cmd *cobra.Command, opts initOptions, interactive bool
 		return err
 	}
 
+	return a.finishInit(cfg, path, createdDB, questions, dotenvResult)
+}
+
+// collectInitAnswers runs the interactive prompts when there is a terminal.
+func (a *App) collectInitAnswers(cfg *config.Config, opts initOptions, interactive bool) ([]question.Question, map[string]string, error) {
+	if !interactive {
+		return nil, nil, nil
+	}
+	answers, err := a.prompt(cfg, opts.noQuestions || opts.questionsFile != "")
+	if err != nil {
+		return nil, nil, err
+	}
+	return answers.Questions, answers.Keys, nil
+}
+
+// finishInit renders the JSON or human result.
+func (a *App) finishInit(cfg *config.Config, path, createdDB string, questions initQuestionsResult, dotenvResult initDotenvResult) error {
 	if a.JSON {
 		return a.PrintJSON(map[string]any{
 			"config":              path,
@@ -188,9 +217,14 @@ func (a *App) runInitMode(cmd *cobra.Command, opts initOptions, interactive bool
 			"set_version":         questions.SetVersion,
 			"brand_terms_status":  questions.BrandTermsStatus,
 			"questions_skipped":   questions.SkippedReason,
+			"dotenv_file":         dotenvResult.Path,
+			"dotenv_keys":         dotenvResult.Keys,
+			"dotenv_written":      dotenvResult.Written,
+			"dotenv_skipped":      dotenvResult.SkippedReason,
+			"gitignore_updated":   dotenvResult.GitignoreChanged,
 		})
 	}
-	a.printInitNextSteps(cfg, path, createdDB, questions)
+	a.printInitNextSteps(cfg, path, createdDB, questions, dotenvResult)
 	return nil
 }
 
@@ -201,6 +235,9 @@ func validateInitOptions(opts initOptions, interactive bool) error {
 		return err
 	}
 	if err := validateQuestionMode(opts, interactive); err != nil {
+		return err
+	}
+	if err := validateDotenvOptions(opts, interactive); err != nil {
 		return err
 	}
 	if opts.questionsFile == "" {
@@ -228,6 +265,18 @@ func validateQuestionChoice(opts initOptions) error {
 	}
 	if opts.questionsFile != "" && opts.skipDB {
 		return failf(ExitConfig, "usage", "--skip-db cannot import --questions-file; import it later with `aicm questions import`")
+	}
+	return nil
+}
+
+// validateDotenvOptions keeps the two ways of changing an existing .env apart,
+// and refuses them when no keys can be entered.
+func validateDotenvOptions(opts initOptions, interactive bool) error {
+	if opts.dotenvAppend && opts.dotenvReplace {
+		return failf(ExitConfig, "usage", "--dotenv-append and --dotenv-replace cannot be used together")
+	}
+	if (opts.dotenvAppend || opts.dotenvReplace) && !interactive {
+		return failf(ExitConfig, "usage", "--dotenv-append/--dotenv-replace need interactive key entry")
 	}
 	return nil
 }
@@ -333,12 +382,13 @@ func createProjectRow(ctx context.Context, cfg *config.Config, skipDB bool) (str
 	return db.Path(), projectID, nil
 }
 
-func (a *App) printInitNextSteps(cfg *config.Config, path, createdDB string, questions initQuestionsResult) {
+func (a *App) printInitNextSteps(cfg *config.Config, path, createdDB string, questions initQuestionsResult, dotenvResult initDotenvResult) {
 	fmt.Fprintf(a.Out, "config: %s\n", path)
 	if createdDB != "" {
 		fmt.Fprintf(a.Out, "db:     %s\n", createdDB)
 	}
 	fmt.Fprintf(a.Out, "questions: %s\n", questions.describe())
+	fmt.Fprintf(a.Out, "dotenv:    %s\n", dotenvResult.describe())
 
 	steps := make([]string, 0, 4)
 	switch {

@@ -29,9 +29,22 @@ All notable changes to this project are documented here. The format follows
   set's `site_id`, `own_domain`, `market` or `language` differs from the project.
 - `aicm init --json` reports `question_set_status`, `set_version`,
   `questions_sha256`, and `brand_terms_status`.
+- `aicm init` asks for each provider API key with hidden input (Enter skips) and
+  writes only entered values to `.env` with `0600`; `aicm.toml` keeps only
+  `api_key_env` names. Existing files require `--dotenv-append` or
+  `--dotenv-replace`, tracked or symbolic-link `.env` files are refused, and
+  `.env` is added to `.gitignore`. `--non-interactive` never asks for keys.
+- `aicm` reads `.env` from the current directory only. The process environment
+  always wins; `--no-dotenv` and `AICM_NO_DOTENV=1` disable the file. Values are
+  never printed or stored in reports/errors. The parser accepts `KEY=VALUE`,
+  optional `export `, full-line `#` comments and matching quotes; malformed lines
+  are reported by line number only. Other-readable `.env` files produce a
+  warning (the mode is not changed).
 
 ### Changed
 
+- `aicm run` resolves provider keys from the process environment and then the
+  current directory's `.env`; the missing-credential error names both routes.
 - `aicm init --non-interactive` keeps its existing success behavior, but now
   reports the question-set outcome (`questions: ...`) and whether it was
   created, imported, or skipped. No sample questions are generated.

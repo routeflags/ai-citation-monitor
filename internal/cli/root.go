@@ -19,6 +19,7 @@ import (
 	"github.com/routeflags/ai-citation-monitor/internal/analysis"
 	"github.com/routeflags/ai-citation-monitor/internal/config"
 	"github.com/routeflags/ai-citation-monitor/internal/domain"
+	"github.com/routeflags/ai-citation-monitor/internal/dotenv"
 	"github.com/routeflags/ai-citation-monitor/internal/storage/sqlite"
 )
 
@@ -30,10 +31,14 @@ type App struct {
 	Quiet      bool
 	Verbose    bool
 	NoColor    bool
-	Out        io.Writer
-	Err        io.Writer
-	In         io.Reader
-	Now        func() time.Time
+	NoDotEnv   bool
+	// Env is the current directory's .env, loaded before a command runs. A
+	// process environment variable still wins inside Lookup.
+	Env *dotenv.Resolver
+	Out io.Writer
+	Err io.Writer
+	In  io.Reader
+	Now func() time.Time
 }
 
 // NewApp builds the production app.
@@ -103,6 +108,11 @@ are not every user's answer. Every report says so.
 	root.PersistentFlags().BoolVar(&a.Quiet, "quiet", false, "do not print progress")
 	root.PersistentFlags().BoolVar(&a.Verbose, "verbose", false, "print request level detail to stderr")
 	root.PersistentFlags().BoolVar(&a.NoColor, "no-color", false, "never style the human output, even on a terminal")
+	root.PersistentFlags().BoolVar(&a.NoDotEnv, "no-dotenv", false, "do not read the .env file in the current directory")
+	root.PersistentPreRunE = func(cmd *cobra.Command, args []string) error {
+		a.loadDotEnv()
+		return nil
+	}
 
 	root.AddCommand(
 		a.initCommand(),

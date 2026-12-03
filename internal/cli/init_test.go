@@ -2,14 +2,17 @@ package cli
 
 import (
 	"bytes"
+	"encoding/binary"
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/routeflags/ai-citation-monitor/internal/config"
+	"github.com/routeflags/ai-citation-monitor/internal/dotenv"
 	"github.com/routeflags/ai-citation-monitor/internal/question"
 )
 
@@ -94,12 +97,12 @@ func TestInitPromptShowsExamplesSeparatelyFromDefaults(t *testing.T) {
 	cfg := &config.Config{}
 	cfg.ApplyDefaults()
 
-	questions, err := app.prompt(cfg, false)
+	answers, err := app.prompt(cfg, false)
 	if err != nil {
 		t.Fatalf("prompt: %v", err)
 	}
-	if len(questions) != 0 {
-		t.Fatalf("entered questions = %d, want 0 (the question text was left blank)", len(questions))
+	if len(answers.Questions) != 0 {
+		t.Fatalf("entered questions = %d, want 0 (the question text was left blank)", len(answers.Questions))
 	}
 	if cfg.SiteID != "my-wiki" || cfg.OwnDomain != "my.example.org" || cfg.SiteName != "My Wiki" {
 		t.Fatalf("entered site fields = %q / %q / %q", cfg.SiteID, cfg.OwnDomain, cfg.SiteName)
@@ -149,12 +152,12 @@ func TestInitPromptReasksAnUnknownCategory(t *testing.T) {
 	}
 	cfg := &config.Config{}
 	cfg.ApplyDefaults()
-	questions, err := app.prompt(cfg, false)
+	answers, err := app.prompt(cfg, false)
 	if err != nil {
 		t.Fatalf("prompt: %v", err)
 	}
-	if len(questions) != 1 || questions[0].Category != "definition" {
-		t.Fatalf("questions = %+v, want one definition question after the re-ask", questions)
+	if len(answers.Questions) != 1 || answers.Questions[0].Category != "definition" {
+		t.Fatalf("questions = %+v, want one definition question after the re-ask", answers.Questions)
 	}
 	if !strings.Contains(errOut.String(), "question 1 category [definition]") {
 		t.Errorf("the category prompt does not present its default:\n%s", errOut.String())
@@ -641,6 +644,215 @@ stages:
 			t.Errorf("stderr does not warn about %q:\n%s", want, stderr)
 		}
 	}
+}
+
+func TestInitWritesProviderKeysToDotEnv(t *testing.T) {
+	f := newInitFixture(t)
+	t.Chdir(f.dir)
+	unsetEnvForTest(t, "OPENAI_API_KEY")
+	secret := "sk-test-dotenv-openai-secret"
+	f.input = strings.Join([]string{
+		"example-wiki", "wiki.example.org", "Example Wiki", "ja-JP",
+		"Example Wiki,Example", "reference.example", f.dbPath,
+		"", secret, "", "", "", "",
+	}, "\n") + "\n"
+	if err := f.runInteractive(initOptions{}); err != nil {
+		t.Fatalf("interactive init: %v\n%s", err, f.errOut.String())
+	}
+	path := filepath.Join(f.dir, ".env")
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatalf(".env was not written: %v", err)
+	}
+	if runtime.GOOS != "windows" {
+		if got := info.Mode().Perm(); got != 0o600 {
+			t.Errorf(".env mode = %04o, want 0600", got)
+		}
+	}
+	resolver, err := dotenv.Load(path)
+	if err != nil {
+		t.Fatalf("load .env: %v", err)
+	}
+	if got := resolver.Values["OPENAI_API_KEY"]; got != secret {
+		t.Errorf("OPENAI_API_KEY = %q, want the entered value", got)
+	}
+	configData, _ := os.ReadFile(f.configPath)
+	if strings.Contains(string(configData), secret) {
+		t.Error("aicm.toml contains the API key value")
+	}
+	if strings.Contains(f.out.String(), secret) || strings.Contains(f.errOut.String(), secret) {
+		t.Error("init output contains the API key value")
+	}
+	if !strings.Contains(f.out.String(), "1 key(s) written to .env") {
+		t.Errorf("stdout does not summarise the write:\n%s", f.out.String())
+	}
+	gitignore, err := os.ReadFile(filepath.Join(f.dir, ".gitignore"))
+	if err != nil || !strings.Contains(string(gitignore), ".env") {
+		t.Errorf(".gitignore = %q, err = %v", gitignore, err)
+	}
+}
+
+func TestInitProtectsAnExistingDotEnv(t *testing.T) {
+	f := newInitFixture(t)
+	t.Chdir(f.dir)
+	path := filepath.Join(f.dir, ".env")
+	original := "KEEP=1\nOPENAI_API_KEY=old\n"
+	if err := os.WriteFile(path, []byte(original), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	f.input = strings.Join([]string{
+		"example-wiki", "wiki.example.org", "Example Wiki", "ja-JP",
+		"Example Wiki,Example", "reference.example", f.dbPath,
+		"", "sk-test-new-secret", "", "", "", "",
+	}, "\n") + "\n"
+	if err := f.runInteractive(initOptions{}); err != nil {
+		t.Fatalf("init: %v\n%s", err, f.errOut.String())
+	}
+	data, _ := os.ReadFile(path)
+	if string(data) != original {
+		t.Errorf("existing .env changed without opt-in: %q", data)
+	}
+	if !strings.Contains(f.out.String(), "not written (file exists") {
+		t.Errorf("stdout does not explain the skip:\n%s", f.out.String())
+	}
+}
+
+func TestInitAppendsAndReplacesDotEnvWhenAsked(t *testing.T) {
+	f := newInitFixture(t)
+	t.Chdir(f.dir)
+	path := filepath.Join(f.dir, ".env")
+	if err := os.WriteFile(path, []byte("KEEP=1\nOPENAI_API_KEY=old\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	appendInput := strings.Join([]string{
+		"example-wiki", "wiki.example.org", "Example Wiki", "ja-JP",
+		"Example Wiki,Example", "reference.example", f.dbPath,
+		"", "sk-test-appended-secret", "", "", "", "",
+	}, "\n") + "\n"
+	f.input = appendInput
+	if err := f.runInteractive(initOptions{force: true, dotenvAppend: true}); err != nil {
+		t.Fatalf("append init: %v\n%s", err, f.errOut.String())
+	}
+	data, _ := os.ReadFile(path)
+	text := string(data)
+	if !strings.Contains(text, "KEEP=1") || !strings.Contains(text, "OPENAI_API_KEY=sk-test-appended-secret") {
+		t.Errorf("append result = %q", text)
+	}
+	if strings.Contains(text, "OPENAI_API_KEY=old") {
+		t.Errorf("append kept the old key: %q", text)
+	}
+
+	f.input = appendInput
+	if err := f.runInteractive(initOptions{force: true, dotenvReplace: true}); err != nil {
+		t.Fatalf("replace init: %v\n%s", err, f.errOut.String())
+	}
+	data, _ = os.ReadFile(path)
+	if strings.Contains(string(data), "KEEP=1") || !strings.Contains(string(data), "OPENAI_API_KEY=sk-test-appended-secret") {
+		t.Errorf("replace result = %q", data)
+	}
+}
+
+func TestInitRefusesATrackedDotEnv(t *testing.T) {
+	f := newInitFixture(t)
+	t.Chdir(f.dir)
+	if err := os.MkdirAll(filepath.Join(f.dir, ".git"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	writeFakeGitIndex(t, filepath.Join(f.dir, ".git", "index"), ".env")
+	f.input = strings.Join([]string{
+		"example-wiki", "wiki.example.org", "Example Wiki", "ja-JP",
+		"Example Wiki,Example", "reference.example", f.dbPath,
+		"", "sk-test-tracked-secret", "", "", "", "",
+	}, "\n") + "\n"
+	err := f.runInteractive(initOptions{})
+	if err == nil {
+		t.Fatal("a tracked .env was accepted")
+	}
+	if exit := asExit(err); exit.Code != ExitConfig || exit.Reason != "dotenv_write_failed" {
+		t.Fatalf("error = %d / %s (%v), want 2 / dotenv_write_failed", exit.Code, exit.Reason, err)
+	}
+	if !strings.Contains(err.Error(), "tracked") {
+		t.Errorf("error does not explain the tracked refusal: %v", err)
+	}
+	if _, statErr := os.Stat(filepath.Join(f.dir, ".env")); !os.IsNotExist(statErr) {
+		t.Errorf("the tracked .env was written: %v", statErr)
+	}
+	if _, statErr := os.Stat(f.configPath); !os.IsNotExist(statErr) {
+		t.Errorf("the configuration was written despite the refusal: %v", statErr)
+	}
+}
+
+func TestInitRefusesASymlinkDotEnv(t *testing.T) {
+	f := newInitFixture(t)
+	t.Chdir(f.dir)
+	target := filepath.Join(f.dir, "target.env")
+	if err := os.WriteFile(target, []byte("KEEP=1\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(target, filepath.Join(f.dir, ".env")); err != nil {
+		t.Fatal(err)
+	}
+	f.input = strings.Join([]string{
+		"example-wiki", "wiki.example.org", "Example Wiki", "ja-JP",
+		"Example Wiki,Example", "reference.example", f.dbPath,
+		"", "sk-test-symlink-secret", "", "", "", "",
+	}, "\n") + "\n"
+	err := f.runInteractive(initOptions{})
+	if err == nil || !strings.Contains(err.Error(), "symbolic link") {
+		t.Fatalf("error = %v, want symbolic link refusal", err)
+	}
+	data, _ := os.ReadFile(target)
+	if string(data) != "KEEP=1\n" {
+		t.Errorf("symlink target changed: %q", data)
+	}
+}
+
+func TestInitNonInteractiveDoesNotCreateDotEnv(t *testing.T) {
+	f := newInitFixture(t)
+	t.Chdir(f.dir)
+	code, stdout, stderr := f.runCLI("init", "--non-interactive",
+		"--site-id", "example-wiki", "--own-domain", "wiki.example.org", "--db-path", f.dbPath,
+		"--no-questions")
+	if code != ExitOK {
+		t.Fatalf("init = %d: %s", code, stderr)
+	}
+	if _, err := os.Stat(filepath.Join(f.dir, ".env")); !os.IsNotExist(err) {
+		t.Errorf("non-interactive init wrote .env: %v", err)
+	}
+	if strings.Contains(stdout, "Provider API keys") {
+		t.Errorf("non-interactive init asked for keys:\n%s", stdout)
+	}
+}
+
+func writeFakeGitIndex(t *testing.T, path, name string) {
+	t.Helper()
+	entryLength := (62 + len(name) + 8) &^ 7
+	entry := make([]byte, entryLength)
+	binary.BigEndian.PutUint16(entry[60:62], uint16(len(name)))
+	copy(entry[62:], name)
+	data := make([]byte, 12, 12+entryLength)
+	copy(data[0:4], "DIRC")
+	binary.BigEndian.PutUint32(data[4:8], 2)
+	binary.BigEndian.PutUint32(data[8:12], 1)
+	data = append(data, entry...)
+	if err := os.WriteFile(path, data, 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func unsetEnvForTest(t *testing.T, key string) {
+	t.Helper()
+	old, ok := os.LookupEnv(key)
+	if err := os.Unsetenv(key); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if ok {
+			_ = os.Setenv(key, old)
+			return
+		}
+		_ = os.Unsetenv(key)
+	})
 }
 
 func TestInitQuestionOptionCombinationsAreRejected(t *testing.T) {

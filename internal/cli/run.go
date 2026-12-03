@@ -92,7 +92,7 @@ func (a *App) runMeasure(cmd *cobra.Command, opts runOptions) error {
 	// checks, printed as two different lines. --dry-run is the
 	// look-before-you-spend path, so a missing credential is reported but only
 	// stops a real run (exit 3, nothing sent): the plan needs no secret.
-	missing := missingCredentials(cfg, targets)
+	missing := a.missingCredentials(cfg, targets)
 	a.printAuthState(cfg, targets, missing, opts)
 	if len(missing) > 0 && !opts.dryRun {
 		return authMissingError(missing)
@@ -231,11 +231,11 @@ func resolveStoreBody(cfg *config.Config, value string) (bool, error) {
 
 // missingCredentials names the credential variables a real run would need. Only
 // the variable names are read: no value is printed or stored.
-func missingCredentials(cfg *config.Config, targets []runner.Target) map[string]string {
+func (a *App) missingCredentials(cfg *config.Config, targets []runner.Target) map[string]string {
 	missing := map[string]string{}
 	for _, target := range targets {
 		providerCfg, _ := cfg.Provider(target.Provider)
-		if strings.TrimSpace(os.Getenv(providerCfg.APIKeyEnv)) == "" {
+		if value, ok := a.lookupEnv(providerCfg.APIKeyEnv); !ok || strings.TrimSpace(value) == "" {
 			missing[target.Provider] = providerCfg.APIKeyEnv
 		}
 	}
@@ -269,7 +269,7 @@ func authMissingError(missing map[string]string) error {
 	}
 	sort.Strings(names)
 	return failf(ExitAuth, "auth_missing",
-		"no credential for %s; nothing was sent (export the variable, or use --dry-run to see the plan without one)",
+		"no credential for %s; nothing was sent (export the variable, put it in the current directory's .env, or use --dry-run to see the plan without one)",
 		strings.Join(names, ", "))
 }
 
@@ -442,7 +442,7 @@ func (a *App) buildProviders(cfg *config.Config, targets []runner.Target, rpm in
 		if !ok {
 			return nil, unknownProviderError(target.Provider)
 		}
-		apiKey := os.Getenv(providerCfg.APIKeyEnv)
+		apiKey, _ := a.lookupEnv(providerCfg.APIKeyEnv)
 		timeout := time.Duration(providerCfg.TimeoutSeconds) * time.Second
 		client := httpclient.New(timeout, rpm, cfg.Limits.MaxRetries)
 		client.Logf = a.Verbosef

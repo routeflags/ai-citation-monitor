@@ -159,6 +159,7 @@ aicm run --provider openai --model YOUR_SUPPORTED_MODEL \
 ### 3. 実際に計測する
 
 ```bash
+# aicm init でキーを入力しなかった場合:
 export OPENAI_API_KEY="your-api-key"
 
 aicm run --provider openai --model YOUR_SUPPORTED_MODEL \
@@ -166,6 +167,17 @@ aicm run --provider openai --model YOUR_SUPPORTED_MODEL \
 ```
 
 モデルは `--model` または `aicm.toml` で明示する必要があります。**実計測では外部APIの利用料金が発生する可能性があります。** 最初は少数の質問で検証し、必要に応じて `--limit` を使ってください。APIキーを設定ファイルやGitに保存しないでください。
+
+### 資格情報: プロセス環境変数と `.env`
+
+`aicm init` は provider ごとのキーを非表示入力で尋ね（Enter でスキップ）、入力された値だけを `0600` の `.env` に書きます。`aicm.toml` には書きません。既存の `.env` は `--dotenv-append`（キーを更新し、無いキーを追記）または `--dotenv-replace` を指定しない限り変更しません。Git に追跡されている `.env` とシンボリックリンクは拒否し、`.env` は `.gitignore` に追記します。
+
+provider キーが必要なときの解決順は次のとおりです。
+
+1. プロセスの環境変数
+2. カレントディレクトリの `.env`（親ディレクトリは探しません）
+
+`--no-dotenv` または `AICM_NO_DOTENV=1` で `.env` を無効化できます。構文は `KEY=VALUE` と行頭 `#` コメントで、`export ` 接頭辞は任意です。値全体を囲む引用符は外し、変数展開・コマンド実行は行いません。重複キーは最後の値を使い、不正な行は行番号だけを報告してスキップします。値は stdout / stderr / レポート / エラーに出しません。他者から読める `.env` は警告しますが、パーミッションは変更しません。
 
 ### 4. レポート・比較・検証
 
@@ -215,7 +227,7 @@ aicm verify
 
 | コマンド | 機能 |
 |---|---|
-| `aicm init` | 設定ファイル・SQLite・最初の質問セットの初期化 |
+| `aicm init` | 設定ファイル・SQLite・最初の質問セット・`.env` キーの初期化 |
 | `aicm questions add\|list\|import` | 質問の追加・一覧・インポート |
 | `aicm run` | API計測・事前確認・実行記録 |
 | `aicm report` | Markdownレポート生成 |

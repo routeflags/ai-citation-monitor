@@ -1,7 +1,9 @@
 # ai-citation-monitor configuration (example)
 #
 # Copy this file to aicm.toml and edit it. Credentials are NOT stored here: the
-# file only names the environment variable that carries the key.
+# file only names the environment variable that carries the key. aicm resolves
+# that variable from the process environment first, then `.env` in the current
+# directory (`--no-dotenv` disables the file).
 
 site_id = "example-shop"
 site_name = "Example Shop"

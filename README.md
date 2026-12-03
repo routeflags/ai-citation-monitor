@@ -182,6 +182,7 @@ aicm run --provider openai --model YOUR_SUPPORTED_MODEL \
 ### 3. Run a measurement
 
 ```bash
+# If you did not enter a key during aicm init:
 export OPENAI_API_KEY="your-api-key"
 
 aicm run --provider openai --model YOUR_SUPPORTED_MODEL \
@@ -189,6 +190,27 @@ aicm run --provider openai --model YOUR_SUPPORTED_MODEL \
 ```
 
 Models must be specified with `--model` or in `aicm.toml`; the tool does not guess a model. **A real run calls a paid third-party API.** Start with a small question set and `--limit` if needed. Keep API keys out of configuration files and version control.
+
+### Credentials: process environment or `.env`
+
+`aicm init` asks for each provider key with hidden input (Enter skips) and writes
+the entered values to `.env` with `0600`, never to `aicm.toml`. An existing
+`.env` is left alone unless you pass `--dotenv-append` (update keys and append
+new ones) or `--dotenv-replace`. A `.env` tracked by Git or a symbolic link is
+refused, and `.env` is added to `.gitignore`.
+
+When a provider key is needed, `aicm` resolves it in this order:
+
+1. the process environment;
+2. `.env` in the current directory (it never searches a parent directory).
+
+`--no-dotenv` or `AICM_NO_DOTENV=1` disables the file. The syntax is `KEY=VALUE`
+and full-line `#` comments, with an optional `export ` prefix. Matching quotes
+around a value are removed; there is no variable expansion or command execution;
+duplicate keys keep the last value; malformed lines are skipped and reported by
+line number only. Values are never printed, stored in reports, or included in
+errors. A `.env` readable by other users produces a warning, but aicm does not
+change its mode.
 
 ### 4. Inspect the results
 
@@ -238,7 +260,7 @@ This is a single small sample, not evidence that changing a question causes more
 
 | Command | Purpose |
 |---|---|
-| `aicm init` | Initialize project configuration, SQLite storage and optionally the first question set |
+| `aicm init` | Initialize project configuration, SQLite storage, optionally the first question set and `.env` keys |
 | `aicm questions add\|list\|import` | Manage and version questions |
 | `aicm run` | Execute, preview, and record provider calls |
 | `aicm report` | Generate a Markdown report |

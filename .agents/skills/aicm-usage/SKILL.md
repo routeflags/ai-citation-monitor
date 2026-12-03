@@ -12,7 +12,7 @@ Use `aicm` as a sample-based measurement tool, not as a source of general AI sea
 1. Inspect the available command and version with `aicm --help` and `aicm version`. Do not assume a model name or provider capability; consult the provider's current documentation or ask the user to choose a supported model.
 2. Confirm the intended site, own domain, language/market, brand terms, competitor domains, question set, database path, and report destination from user-provided or project-owned sources. Treat `examples/` as samples, not production inputs. Do not invent business facts.
 3. Do not overwrite an existing `aicm.toml`, database, question set, or report. Inspect first and ask before replacing or initializing project data.
-4. Keep API keys out of config files, command history, logs, issues, and Git. Configuration stores only environment-variable names. Never print or request the secret value in chat; if a key is missing, tell the user which provider variable they need to supply.
+4. Keep API keys out of config files, command history, logs, issues, and Git. Configuration stores only environment-variable names. Never print or request the secret value in chat; if a key is missing, tell the user which provider variable they need to supply. `aicm` resolves a key from the process environment first, then `.env` in the current directory (never a parent); `--no-dotenv` / `AICM_NO_DOTENV=1` disables the file. `aicm init` asks for keys with hidden input and writes only the entered values to `.env` with 0600; an existing `.env` needs `--dotenv-append` or `--dotenv-replace`, and a tracked or symbolic-link `.env` is refused. Never echo a value while inspecting or editing `.env`.
 5. A live run sends prompts and site/business context to a third-party provider and may incur charges. **Never make live provider calls unless the user has explicitly authorized the specific provider/model, question scope, and run.** A configured key or a previous approval is not authorization for a new run.
 
 ## Setup through init
@@ -61,6 +61,7 @@ For automation, pass the site flags and make the question half explicit: `--ques
 ```sh
 aicm init --non-interactive --site-id SITE --own-domain example.com --brand-terms "Brand" --no-questions
 # or: --questions-file questions.yml (an existing YAML set)
+# interactive init also asks for provider keys (hidden input) and writes .env
 aicm questions import --file questions.yml --check --strict
 aicm questions list
 aicm run --provider openai --model MODEL --stage smoke --repeat 1 --dry-run

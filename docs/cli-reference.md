@@ -1,7 +1,7 @@
 # CLI reference
 
 ```
-aicm [--config PATH] [--db PATH] [--json] [--quiet] [--verbose] [--no-color] COMMAND
+aicm [--config PATH] [--db PATH] [--json] [--quiet] [--verbose] [--no-color] [--no-dotenv] COMMAND
 ```
 
 Global flags:
@@ -14,6 +14,7 @@ Global flags:
 | `--quiet` | no progress output |
 | `--verbose` | request-level detail on stderr |
 | `--no-color` | never style the human output, even on a terminal |
+| `--no-dotenv` | do not read `.env` from the current directory (`AICM_NO_DOTENV=1` does the same) |
 
 ## Output and colour
 
@@ -38,6 +39,42 @@ stderr are never styled. These turn it off as well:
 The escapes are the eight basic ANSI colours, which every terminal understands, so
 no terminal capability is queried and nothing is downsampled.
 
+## Credentials and `.env`
+
+A provider key is resolved in this order:
+
+1. the process environment;
+2. `.env` in the current directory.
+
+A parent directory is never searched. A variable present in the process
+environment wins even when it is empty; `.env` does not override it. `--no-dotenv`
+or `AICM_NO_DOTENV=1` disables the file. A missing `.env` is not an error.
+
+Syntax is deliberately small:
+
+- `KEY=VALUE` lines, or `export KEY=VALUE`.
+- A line whose first non-space character is `#` is a comment; an inline `#` is part
+  of the value.
+- Leading/trailing whitespace around the key and value is trimmed. One matching
+  pair of surrounding single or double quotes is removed.
+- Blank lines are ignored; duplicate keys keep the last value.
+- No variable expansion, command substitution or escape processing.
+- A malformed line is skipped, and only its 1-based line number is reported. The
+  rest of the file is still used.
+
+Values are never printed, stored in a report, or included in an error message;
+`--json` output and error text stay value-free. Loading is summarised as a count
+on `--verbose` (and in the dry-run auth state). A `.env` readable by other users
+produces a warning; its mode is not changed automatically. `.env` itself is never
+wandered to: only the exact current-directory path is read.
+
+`aicm init` asks for provider keys with hidden input in a terminal (Enter skips),
+writes them to `.env` with `0600`, and leaves `aicm.toml` holding only
+`api_key_env` names. An existing `.env` is skipped unless `--dotenv-append`
+(update entered keys, append missing ones) or `--dotenv-replace` (replace the
+file) is passed. A tracked or symbolic-link `.env` is refused, and `.env` is
+added to `.gitignore`. No provider call is made to validate a key.
+
 ## Exit codes
 
 | Code | Meaning |
@@ -57,7 +94,7 @@ Reasons are stable strings: `config_incomplete`, `config_invalid`, `auth_missing
 `model_missing`, `questions_missing`,
 `api_failure`, `partial_failure`, `evidence_inconsistent`, `question_set_invalid`,
 `question_file_exists`, `question_file_conflict`, `question_write_failed`,
-`set_version_required`, `period_invalid`, `usage`.
+`set_version_required`, `dotenv_write_failed`, `period_invalid`, `usage`.
 
 ## init
 
@@ -68,13 +105,16 @@ aicm init [--non-interactive] [--site-id ID] [--site-name NAME] [--own-domain HO
           [--db-path PATH] [--report-dir DIR] [--out FILE] [--force] [--skip-db]
           [--questions-file FILE | --no-questions]
           [--questions-out FILE] [--force-questions] [--set-version VERSION]
+          [--dotenv-append | --dotenv-replace]
 ```
 
 Writes the configuration and creates the project row. In a terminal it also
 offers to create the first question set (below). Interactive when stdin is a
 terminal and `--non-interactive` is absent. A configuration file is never
 overwritten without `--force`. Only the flags you actually pass override an
-existing configuration.
+existing configuration. In a terminal, init also asks for each provider's API
+key with hidden input; `--non-interactive` never asks for keys, so existing
+automation keeps working. See [Credentials and `.env`](#credentials-and-env).
 
 ### Interactive prompts and the first question set
 
@@ -146,6 +186,11 @@ exists.
 To add questions later, edit `questions.yml` (raise `set_version` when a text
 changes) and run `aicm questions import --file questions.yml --strict`, or add
 one with `aicm questions add`.
+
+For provider keys, `init` writes only the entered values to `.env`. An existing
+`.env` is never changed without `--dotenv-append` or `--dotenv-replace`; a
+tracked or symbolic-link file is refused with `dotenv_write_failed`, and `.env` is
+ensured in `.gitignore`. No key is validated against a provider.
 
 `[report] language` follows `--language` unless `--report-language` says
 otherwise: an operator who measures in Japanese expects the report in Japanese.

@@ -24,6 +24,7 @@ type harness struct {
 	dbPath         string
 	server         *httptest.Server
 	openaiHits     atomic.Int32
+	openaiAuth     atomic.Value
 	geminiHits     atomic.Int32
 	anthropicHits  atomic.Int32
 	perplexityHits atomic.Int32
@@ -222,6 +223,9 @@ func (h *harness) serveGrok(w http.ResponseWriter, r *http.Request) {
 
 func (h *harness) serveOpenAI(w http.ResponseWriter, r *http.Request) {
 	h.openaiHits.Add(1)
+	if got := r.Header.Get("Authorization"); got != "" {
+		h.openaiAuth.Store(got)
+	}
 	if got := r.Header.Get("Authorization"); !strings.HasPrefix(got, "Bearer ") {
 		h.t.Errorf("missing authorization header")
 	}
