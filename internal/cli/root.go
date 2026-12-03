@@ -63,6 +63,22 @@ func (a *App) Run(args []string) int {
 	return ExitOK
 }
 
+// Where the AI-agent usage skill lives. The path is the source checkout; the URL
+// is the copy an installed binary (which does not ship .agents/) can open. Both
+// are printed by the root help, so the guide is reachable without the README.
+const (
+	usageSkillPath = ".agents/skills/aicm-usage/SKILL.md"
+	usageSkillURL  = "https://github.com/routeflags/ai-citation-monitor/blob/main/.agents/skills/aicm-usage/SKILL.md"
+)
+
+// usageSkillHelp is the root-help pointer to the skill, kept as one block so the
+// help output test pins the same text a reader sees.
+const usageSkillHelp = `AI agents: before configuring, running or interpreting a measurement, read the
+aicm-usage skill (safe setup, live-call authorization, evidence, limits).
+
+  source checkout:  ` + usageSkillPath + `
+  installed binary: ` + usageSkillURL
+
 // Root builds the command tree.
 func (a *App) Root() *cobra.Command {
 	root := &cobra.Command{
@@ -75,7 +91,9 @@ records the answer together with the conditions of the measurement, and
 aggregates the results into rates that always carry their denominator.
 
 The numbers are a sample: they are not the general ChatGPT / Gemini UI and they
-are not every user's answer. Every report says so.`,
+are not every user's answer. Every report says so.
+
+` + usageSkillHelp,
 		SilenceUsage:  true,
 		SilenceErrors: true,
 	}
