@@ -93,9 +93,11 @@ apt/dnf・Scoop・コンテナイメージは用意していません。上の�
 
 ## デモ
 
-セットアップと dry-run の録画です。実 API は呼び出していません。
+`aicm init`（設定と最初の質問セット）→ dry-run → 実際の 1 回の実行 → レポート、までを通しで録画したものです。実測は **OpenAI へ 2 コール**で、録画では架空のドメイン `example-wiki.test` を使っているため、引用率はすべて構造上 0 です。未計測のサイトがどう表示されるかの例であり、ベンチマークではありません。
 
-![aicm のクイックスタート操作デモ](docs/assets/aicm-demo.gif)
+![aicm の一連の操作デモ（init・実測・レポート）](docs/assets/aicm-demo-full.gif)
+
+[MP4](docs/assets/aicm-demo-full.mp4) ・ [VHS tape](docs/assets/aicm-demo-full.tape)（`vhs docs/assets/aicm-demo-full.tape` で再録画できます）
 
 ## クイックスタート
 

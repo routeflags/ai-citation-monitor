@@ -6,6 +6,13 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- An end-to-end demo video (`docs/assets/aicm-demo-full.gif`, MP4 and the VHS
+  tape beside it): `init`, a dry run, one live run of two calls, and the report.
+  The recording uses a fictional domain, so its citation rates are zero by
+  construction.
+
 ## [0.4.0] - 2026-12-04
 
 ### Added

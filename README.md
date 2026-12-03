@@ -98,9 +98,11 @@ There is no apt/dnf, Scoop or container package yet; pick one of the ways above.
 
 ## Demo
 
-A recorded, offline walkthrough of setup and a dry run. It does not make live API calls.
+A recorded walkthrough of the whole path: `aicm init` (configuration and the first question set), a dry run, one live run, and the report. The live run made **two calls** to OpenAI, and the recording uses the fictional domain `example-wiki.test`, so every citation rate in it is zero by construction. It shows what an unmeasured site looks like; it is not a benchmark.
 
-![aicm quick-start terminal demo](docs/assets/aicm-demo.gif)
+![aicm end-to-end demo: init, a live run, and the report](docs/assets/aicm-demo-full.gif)
+
+[MP4](docs/assets/aicm-demo-full.mp4) · [VHS tape](docs/assets/aicm-demo-full.tape) (re-record it with `vhs docs/assets/aicm-demo-full.tape`)
 
 ## Quick start
 
