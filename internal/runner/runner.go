@@ -8,6 +8,8 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"runtime/debug"
+	"strings"
 	"sync"
 	"time"
 
@@ -16,14 +18,30 @@ import (
 	"github.com/routeflags/ai-citation-monitor/internal/storage/sqlite"
 )
 
-// Build is the tool version written into every run (release builds override it
-// with the tag through -X).
-var Build = "0.3.0"
+// Build is the tool version written into every measurement. Release builds set it
+// from the tag with -X. It is empty in every other build — `go install`, a plain
+// `go build`, a test binary — so Version can fall back to the version the Go
+// toolchain stamped into the binary instead of reporting a stale constant.
+var Build = ""
+
+// Version reports the tool version: the injected release version when the build
+// set one, otherwise the module version from the Go build info, otherwise "dev".
+func Version() string {
+	if Build != "" {
+		return Build
+	}
+	if info, ok := debug.ReadBuildInfo(); ok {
+		if v := info.Main.Version; v != "" && v != "(devel)" {
+			return strings.TrimPrefix(v, "v")
+		}
+	}
+	return "dev"
+}
 
 // ToolVersion includes the normalisation rules version: together they decide what
 // cited_own and brand_mentioned mean, so records from different versions are not
 // silently compared.
-func ToolVersion() string { return Build + "+norm" + domain.NormalizerVersion }
+func ToolVersion() string { return Version() + "+norm" + domain.NormalizerVersion }
 
 // Target is one provider/model pair to measure.
 type Target struct {

@@ -6,6 +6,13 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- A binary built with `go install` or `go build` reports its own version instead
+  of a stale hardcoded release number: `aicm version` falls back to the module
+  version in the Go build info, and to `dev` when there is none. Release builds
+  still carry the tag.
+
 ### Added
 
 - Document the Homebrew install (`brew install routeflags/tap/aicm`), which

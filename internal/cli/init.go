@@ -442,7 +442,7 @@ func (a *App) versionCommand() *cobra.Command {
 		RunE: func(cmd *cobra.Command, args []string) error {
 			info := map[string]any{
 				"tool":         "aicm",
-				"version":      runner.Build,
+				"version":      runner.Version(),
 				"tool_version": runner.ToolVersion(),
 				"normalizer":   domain.NormalizerVersion,
 				"providers":    config.ProviderNames(),
@@ -458,7 +458,7 @@ func (a *App) versionCommand() *cobra.Command {
 			if a.JSON {
 				return a.PrintJSON(info)
 			}
-			fmt.Fprintf(a.Out, "aicm %s (tool_version %s)\n", runner.Build, runner.ToolVersion())
+			fmt.Fprintf(a.Out, "aicm %s (tool_version %s)\n", runner.Version(), runner.ToolVersion())
 			fmt.Fprintf(a.Out, "providers: %s\n", describeEndpoints())
 			fmt.Fprintf(a.Out, "live API: %s\n", liveAPIStatus())
 			fmt.Fprintf(a.Out, "tests:    never call a provider; CI uses fixtures and httptest only\n")
