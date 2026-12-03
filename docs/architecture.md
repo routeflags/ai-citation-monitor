@@ -96,6 +96,11 @@ stored rows (D19).
 | `usage_records` | tokens and tool calls the provider reported (no cost) |
 | `v_runs_valid` | `SELECT * FROM runs WHERE status = 'success'` — the denominator |
 
+Publication destinations are **not** a table: they are report-time aggregation
+rules in `aicm.toml` (D28), so the citation evidence stays exactly as recorded.
+The report derives per-destination rates from `citations.hostname` and prints the
+raw host spellings; it never rewrites `citations.raw_url` or `citations.hostname`.
+
 `question_sets` also carries the declared status of the imported brand terms
 (`proposed` / `confirmed`, migration 0003). It is provenance: a report resolves it
 from the `question_set_sha256` recorded on its runs, never from the YAML file on

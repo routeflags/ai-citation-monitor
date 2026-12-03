@@ -13,7 +13,7 @@ number meaningless.
   Only these can be divided into a citation rate.
 - **n** — the denominator. Always printed next to the rate.
 
-## The seven metrics
+## The nine metrics
 
 | Metric | Numerator | Denominator |
 |---|---|---|
@@ -23,6 +23,8 @@ number meaningless.
 | AEO question coverage | questions with at least one judgeable run that cited you | questions with at least one judgeable run |
 | Competitor citation rate | judgeable runs whose citations include that site (the registered domain, or a subdomain of it when subdomains are included) | judgeable runs in the group |
 | Citation share | citations of that domain | all citations of the group |
+| Publication destination citation rate | judgeable runs whose citations include that destination (one run per destination, however many citations) | judgeable runs in the group |
+| Publication destination citation share | citations mapped to that destination | all citations of the group |
 | Trend | per bucket: the rates above | the same denominators, per bucket |
 
 Details that matter:
@@ -65,6 +67,71 @@ Details that matter:
   number of questions in the set and not the number of runs. Questions with only
   failed or `unknown` answers are listed separately, and questions with no run at
   all are listed as "not measured".
+
+## Publication destinations
+
+A publication destination is a **candidate place to publish**, not a competitor.
+The two are independent: a host can be both, and the two tables answer different
+questions. Destinations are registered in `aicm.toml`:
+
+```toml
+[[publication_destinations]]
+id = "note"          # stable key, lower-case slug
+label = "note.com"   # display label (default: id)
+hosts = ["note.com"]
+
+[[publication_destinations]]
+id = "x"
+label = "X"
+hosts = ["x.com", "twitter.com"]  # explicit aliases; t.co is not automatic
+```
+
+The contract is deliberately small:
+
+- `id` is unique and is the JSON/table key.
+- `hosts` are domains or hosts. They are canonicalised (lower case, IDN to
+  punycode). A host matches itself and its subdomains on a label boundary, so
+  `note.com` includes `www.note.com`.
+- Different registrable domains are **never** merged automatically. `x.com`,
+  `twitter.com` and `t.co` are one destination only when all are listed under it.
+  Shorteners are not resolved; a short link is evidence of the shortener host.
+- A public suffix (`github.io`, `co.jp`) is refused: it would group unrelated
+  sites. Overlapping destinations (for example `note.com` and `blog.note.com`)
+  are refused rather than assigned by list order.
+- Raw citation URLs and hosts are never rewritten. The aggregation name lives in
+  the report/JSON; `citations.raw_url` and `citations.hostname` keep the
+  provider's value, and the report's **Observed hosts** table lists those raw
+  spellings.
+
+### Denominator and display
+
+For each `provider x model x stage` group and each question, `n` is the number of
+**judgeable runs** of that question (success and citation metadata observed).
+`cited runs` is the number of those runs whose citations include the destination
+at least once. One answer can cite two URLs of the same destination: the run is
+counted once in the rate, while `citation_count` counts both citations.
+
+One answer can also cite several destinations. Every destination is evaluated
+independently, so destination rates **do not add up to 100%** and must not be
+read as an exclusive share of answers. The separate `share` uses all citations of
+the group as its denominator, not the number of answers; citations of hosts that
+are not mapped to any destination are part of that denominator but have no row.
+
+When a destination has judgeable runs but none of them cite it, the rate is
+`0.0% (n=0/D)`: that is **no citation**, not an unmeasured value. When `D = 0`
+the rate is `— (not measured)`. Runs with `citation_observability = unknown` are
+excluded from `D` and counted separately (the group's `runs_unknown`); a
+question with only unknown answers shows `n=0/0` and its `unknown_runs`. No value
+is aggregated across groups or across question sets/models/stages.
+
+### Interpretation
+
+The destination table is an **observation of cited answers in this sample**. It
+does not say that publishing an article on note.com or X causes an AI service to
+cite it, and it does not predict future citations. A null result can mean the
+answer did not use that venue, the provider did not return citation metadata, or
+the sample simply did not include it. Do not compare destination rates across
+different question sets, models or stages as if they were one measurement.
 
 ## Brand terms status
 
@@ -196,4 +263,6 @@ adjacent buckets, on the same three fields `compare` uses.
 
 - Whether an answer is *correct*: that needs a ground truth and human review.
 - The citation rate of the consumer ChatGPT / Gemini UI, or of every user.
-- Anything causal: attribution needs the other half of the experiment.
+- Anything causal: attribution needs the other half of the experiment. In
+  particular, a publication-destination rate is not the effect of publishing an
+  article there, and several destinations can be cited in the same answer.

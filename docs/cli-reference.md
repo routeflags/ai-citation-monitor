@@ -294,11 +294,43 @@ to `report_dir` (default `reports/`).
 `--json` writes `{period, groups, totals, conditions}`. Each group carries its rates
 with `n` and `d`, its `competitor_rate` rows (counted per site — the registered domain
 or its registrable domain; per host when `subdomains = false`), its `domain_share`
-rows (counted per host), and
+rows (counted per host), its `publication_destinations` rows (see below), and
 `mixed_conditions`: the measurement conditions that differ inside the group. An empty
 list means the group is one measurement. When it is not empty, the Markdown report
 prints the same fields under **Conditions** and says the rate is an average over them,
 not one measurement (`docs/metrics.md`).
+
+### Publication destinations
+
+A publication destination is a candidate venue (note.com, X, ...), not a
+competitor. Register it in `aicm.toml`; the report is the only consumer:
+
+```toml
+[[publication_destinations]]
+id = "note"
+label = "note.com"
+hosts = ["note.com"]
+
+[[publication_destinations]]
+id = "x"
+label = "X"
+hosts = ["x.com", "twitter.com"]  # explicit aliases; t.co is not automatic
+```
+
+`id` must be unique and start with a lower-case letter; `label` defaults to it.
+`hosts` match themselves and their subdomains on a label boundary, so `www.note.com`
+is grouped under `note.com`. Different registrable domains are never merged
+automatically. Public suffixes and overlapping destinations are rejected (exit 2)
+before a report is rendered. Raw citation URLs/hosts are not rewritten.
+
+The Markdown report adds a **Publication destinations** section per group: cited
+answers / judgeable answers with `n`, citation count, citation share (all citations
+in the group), a question-level breakdown, and an **Observed hosts** evidence table.
+A destination with judgeable runs but no citation is `0.0% (n=0/D)`; `n=0/0` is
+unmeasured. Unknown answers are excluded from `n` and shown separately. One answer
+can cite several destinations, so the rates are not exclusive and do not sum to
+100%. The section is an observation of the sample, not a causal effect of
+publishing there. See [metric definitions](metrics.md#publication-destinations).
 
 ## compare
 

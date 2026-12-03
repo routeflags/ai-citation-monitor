@@ -210,13 +210,20 @@ func (a *App) Verbosef(format string, args ...any) {
 // trailing dot or in Unicode is stored and matched in the same form a citation host
 // takes (D23). The analysis layer canonicalises defensively as well.
 func (a *App) analysisOptions(ctx context.Context, db *sqlite.DB, cfg *config.Config, project *sqlite.Project) (analysis.Options, error) {
+	if problems := cfg.PublicationDestinationProblems(); len(problems) > 0 {
+		for _, problem := range problems {
+			fmt.Fprintf(a.Err, "- %s\n", problem)
+		}
+		return analysis.Options{}, failf(ExitConfig, "config_incomplete",
+			"invalid publication destinations; nothing was rendered")
+	}
 	competitors := map[string]bool{}
 	for _, configured := range configuredCompetitors(cfg.Competitors) {
 		competitors[configured] = true
 	}
 	stored, err := db.Competitors(ctx, project.ID)
 	if err != nil {
-		return analysis.Options{}, err
+		return analysis.Options{}, failf(ExitConfig, "db_unavailable", "%v", err)
 	}
 	for _, storedDomain := range stored {
 		if canonical := domain.CanonicalConfiguredDomain(storedDomain); canonical != "" {
@@ -231,7 +238,7 @@ func (a *App) analysisOptions(ctx context.Context, db *sqlite.DB, cfg *config.Co
 
 	questions, err := db.Questions(ctx, project.ID)
 	if err != nil {
-		return analysis.Options{}, err
+		return analysis.Options{}, failf(ExitConfig, "db_unavailable", "%v", err)
 	}
 	roster := make([]string, 0, len(questions))
 	for _, question := range questions {
@@ -242,11 +249,20 @@ func (a *App) analysisOptions(ctx context.Context, db *sqlite.DB, cfg *config.Co
 	if ownDomain == "" {
 		ownDomain = cfg.OwnDomain
 	}
+	destinations := make([]analysis.PublicationDestination, 0, len(cfg.PublicationDestinations))
+	for _, configured := range cfg.PublicationDestinations {
+		destinations = append(destinations, analysis.PublicationDestination{
+			ID:    configured.ID,
+			Label: configured.Label,
+			Hosts: append([]string(nil), configured.Hosts...),
+		})
+	}
 	return analysis.Options{
-		OwnDomain:   domain.CanonicalHost(ownDomain),
-		Subdomains:  project.Subdomains,
-		Competitors: list,
-		Roster:      roster,
+		OwnDomain:    domain.CanonicalHost(ownDomain),
+		Subdomains:   project.Subdomains,
+		Competitors:  list,
+		Roster:       roster,
+		Destinations: destinations,
 	}, nil
 }
 

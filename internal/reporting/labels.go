@@ -21,6 +21,9 @@ type labels struct {
 	coverageH, coverageRate, denominator, denominatorValue, coveredQs, unmeasuredQs, unknownOnlyQs         string
 	competitorH, competitorNote, domain, classification, registeredCol, registered, notRegistered, runRate string
 	shareH, shareNote, citationCount, share, noCitation                                                    string
+	publicationH, publicationNote, destination, destinationHosts, citedAnswers                             string
+	citationShare, destinationQuestionsH, observedHostsH, observedHost, publicationUnknownNote             string
+	publicationDestinations, noDestinations                                                                string
 	compareH, compareNote, citedBefore, citedAfter, brandBefore, brandAfter, delta, note, noComparable     string
 	trendsH, trendsNote, bucket                                                                            string
 	limitsH                                                                                                string
@@ -97,6 +100,21 @@ var enLabels = labels{
 		"hosts, so this table can split one site across several rows where the citation rate " +
 		"above counts it once (`docs/metrics.md`).",
 	citationCount: "citations", share: "share", noCitation: "— (no citation)",
+	publicationH: "Publication destinations: citation rate per question",
+	publicationNote: "Each destination is a configured set of hosts. `note.com` includes `www.note.com`; " +
+		"`x.com` and `twitter.com` are one row only when listed under one destination, and `t.co` is never " +
+		"merged automatically. The answer rate is cited answers / judgeable answers; one answer can cite " +
+		"several destinations, so the rates do not add up to 100%. Citation counts and their share use a " +
+		"different denominator (all citations in the group). Unknown answers (citation metadata not observed, " +
+		"including failed calls) are excluded from n and counted separately. This is an observation of the " +
+		"sample, not evidence that publishing on a destination causes citations.",
+	destination: "destination", destinationHosts: "configured hosts",
+	citedAnswers: "cited answers", citationShare: "citation share",
+	destinationQuestionsH: "Per-question breakdown",
+	observedHostsH:        "Observed hosts (evidence)", observedHost: "host",
+	publicationUnknownNote:  "Unknown answers in this group: %d (excluded from the answer-rate denominator).",
+	publicationDestinations: "publication destinations", noDestinations: "No publication destinations configured; " +
+		"add `[[publication_destinations]]` to aicm.toml.",
 	compareH: "Period comparison",
 	compareNote: "`%s` -> `%s`. Differences are in percentage points. Rows whose conditions " +
 		"differ do not get a delta.",
@@ -115,6 +133,8 @@ var enLabels = labels{
 		"Totals across providers, models or stages (the denominator stays inside a group).",
 		"Answer correctness against a ground truth (out of scope for this tool).",
 		"Values that treat unknown (citation metadata was not observed) as zero citations.",
+		"A causal effect of publishing on a destination. The destination table is an observation of cited answers; " +
+			"one answer can cite several destinations, so its rates are not a partition.",
 		"The consumer ChatGPT / Gemini UI. This is a sample observed through the official API.",
 	},
 	notMeasured: "`— (not measured)`", none: "none",
@@ -182,6 +202,20 @@ var jaLabels = labels{
 		"分母のスコープはグループ内で閉じている。行はホスト単位なので、上の獲得率が 1 行にまとめる" +
 		"サイトをここでは複数行に分けることがある（`docs/metrics.md`）。",
 	citationCount: "引用件数", share: "シェア", noCitation: "—（引用なし）",
+	publicationH: "掲載先候補: 質問別の引用状況",
+	publicationNote: "各掲載先候補は設定したホストの集合。`note.com` は `www.note.com` を含む。" +
+		"`x.com` と `twitter.com` は同じ候補に明示した場合だけ 1 行にまとめ、`t.co` は自動統合しない。" +
+		"回答率は「引用された回答 / 判定可能な回答」。1 つの回答が複数の掲載先を引用し得るため、率は 100% に" +
+		"ならない。引用件数とシェアは分母が違う（そのグループの全引用）。unknown（引用メタデータ未観測。" +
+		"失敗した呼び出しを含む）は分母から外し件数を別に出す。これは標本の観測であり、掲載が引用を増やす" +
+		"因果効果ではない。",
+	destination: "掲載先", destinationHosts: "設定ホスト",
+	citedAnswers: "引用回答数", citationShare: "引用シェア",
+	destinationQuestionsH: "質問別の内訳",
+	observedHostsH:        "観測されたホスト（証跡）", observedHost: "ホスト",
+	publicationUnknownNote:  "このグループの unknown 回答: %d 件（回答率の分母から除外）。",
+	publicationDestinations: "掲載先候補", noDestinations: "掲載先候補が未設定。" +
+		"aicm.toml に `[[publication_destinations]]` を追加する。",
 	compareH:    "期間比較",
 	compareNote: "`%s` → `%s`。差は percentage points。条件が違う行は差を出さない。",
 	citedBefore: "引用率（前）", citedAfter: "引用率（後）",
@@ -198,6 +232,8 @@ var jaLabels = labels{
 		"プロバイダー・モデル・stage をまたいだ合計値（分母はグループで閉じる）。",
 		"回答の正確さ（正解データとの照合が必要で、このツールの範囲外）。",
 		"unknown（引用メタデータが観測できなかった run）を「引用ゼロ」として扱った値。",
+		"掲載先に記事を出すことの因果効果。掲載先候補の表は引用された回答の観測で、" +
+			"1 つの回答が複数の掲載先を引用し得るため率は排他的なシェアではない。",
 		"一般向け ChatGPT / Gemini 画面の値。API で観測した標本に限る。",
 	},
 	notMeasured: "`—（未測定）`", none: "なし",

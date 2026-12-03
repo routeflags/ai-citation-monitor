@@ -170,6 +170,32 @@ set stay active, and init warns about them (`aicm run` still plans them).
 - `category` is one of `definition`, `comparison`, `regulation`, `effect`, `safety`, `usage`, `purchase`, `list`, `identification`, `dosage`.
 - `competitors: []` is allowed. The import warns (`I042`) that the share table will show own / other only.
 
+### Publication destinations
+
+To compare candidate publishing venues (note.com, X, ...), list them in
+`aicm.toml`. They are aggregation rules, separate from competitors:
+
+```toml
+[[publication_destinations]]
+id = "note"
+label = "note.com"
+hosts = ["note.com"]
+
+[[publication_destinations]]
+id = "x"
+label = "X"
+hosts = ["x.com", "twitter.com"]  # explicit aliases; t.co is not automatic
+```
+
+Hosts are matched with their subdomains, so `www.note.com` belongs to `note.com`.
+Different registrable domains are never merged automatically: `x.com`,
+`twitter.com` and `t.co` are one destination only when listed together. The
+report shows, per provider × model × stage and per question, cited answers /
+judgeable answers, citation counts, and a citation share. One answer can cite
+several destinations, so the rates do not sum to 100%. This is a sample
+observation, not evidence that publishing on a venue causes citations. Raw
+citation URLs and hosts remain unchanged in the database and export.
+
 ### 2. Preview the calls before spending money
 
 ```bash
@@ -252,9 +278,10 @@ This is a single small sample, not evidence that changing a question causes more
 | **AEO question coverage** | Share of judgeable questions that cited your domain at least once |
 | **Competitor citation rate** | Share of judgeable answers citing a competitor's site: the domain you registered, or one of its subdomains when subdomains are included |
 | **Citation share** | A domain's share of citations in the stated group and denominator |
+| **Publication destination citation rate** | Share of judgeable answers citing one configured venue; hosts are grouped explicitly and the rates are not a partition |
 | **Trends** | Time-series measurements and changes in percentage points from the preceding bucket |
 
-**Interpretation matters:** every rate reports its denominator `n`. `n = 0` means *not measured*, never 0% visibility. Failed calls or responses without citation observability are not silently treated as uncited answers, and the status of a call and the observability of its citations are separate dimensions. Rates are grouped by **provider × model × stage**; when a period puts records of different measurement conditions into one group, the report lists the fields that differ (`mixed_conditions`) instead of presenting the average as one measurement. Competitor citation rates can add up to more than 100% because an answer can cite multiple domains. Citation share counts hosts, so it is read separately from the per-site citation rate. For exact numerators and denominators, see [metrics definitions](docs/metrics.md).
+**Interpretation matters:** every rate reports its denominator `n`. `n = 0` means *not measured*, never 0% visibility. Failed calls or responses without citation observability are not silently treated as uncited answers, and the status of a call and the observability of its citations are separate dimensions. Rates are grouped by **provider × model × stage**; when a period puts records of different measurement conditions into one group, the report lists the fields that differ (`mixed_conditions`) instead of presenting the average as one measurement. Competitor citation rates can add up to more than 100% because an answer can cite multiple domains. Citation share counts hosts, so it is read separately from the per-site citation rate. Publication-destination rates are likewise per destination, not exclusive, and are not a causal effect of publishing there. For exact numerators and denominators, see [metrics definitions](docs/metrics.md).
 
 ## CLI commands
 

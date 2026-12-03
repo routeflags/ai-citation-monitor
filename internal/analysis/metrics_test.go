@@ -808,6 +808,170 @@ func TestTrendIdentitiesAreDistinctAndOrdered(t *testing.T) {
 // A group is provider x model x stage, so a period can put records of different
 // measurement conditions in it (D24). The rate is still computed, and the group
 // says which fields differ: the mix is never silent.
+func TestPublicationDestinationsCountRunsAndCitationsIndependently(t *testing.T) {
+	runs := make([]sqlite.Run, 0, 11)
+	for id := int64(1); id <= 5; id++ {
+		runs = append(runs, run(id, "openai", "m", "smoke", "Q01", false, "observed", "success", "2026-11-12T01:00:00Z"))
+	}
+	for id := int64(6); id <= 10; id++ {
+		runs = append(runs, run(id, "openai", "m", "smoke", "Q02", false, "observed", "success", "2026-11-12T01:00:00Z"))
+	}
+	runs = append(runs, run(11, "openai", "m", "smoke", "Q03", false, "unknown", "success", "2026-11-12T01:00:00Z"))
+	citations := []sqlite.CitationRow{
+		{RunID: 1, Position: 1, Hostname: host("note.com")},
+		{RunID: 1, Position: 2, Hostname: host("x.com")},
+		{RunID: 1, Position: 3, Hostname: host("twitter.com")},
+		{RunID: 2, Position: 1, Hostname: host("www.note.com")},
+		{RunID: 2, Position: 2, Hostname: host("www.note.com")},
+		{RunID: 6, Position: 1, Hostname: host("t.co")},
+		{RunID: 7, Position: 1, Hostname: host("notnote.com")},
+		{RunID: 8, Position: 1, Hostname: nil},
+	}
+	destinations := []PublicationDestination{
+		{ID: "note", Label: "note", Hosts: []string{"note.com"}},
+		{ID: "x", Label: "X", Hosts: []string{"x.com", "twitter.com", "t.co"}},
+		{ID: "zenn", Label: "Zenn", Hosts: []string{"zenn.dev"}},
+	}
+	group := Build(runs, citations, Options{OwnDomain: "example.shop", Subdomains: true, Destinations: destinations})[0]
+
+	if group.CitationTotal != 8 {
+		t.Fatalf("citation total = %d, want 8", group.CitationTotal)
+	}
+	byID := map[string]PublicationDestinationRate{}
+	for _, row := range group.PublicationDestinations {
+		byID[row.ID] = row
+	}
+	assertNoteDestination(t, byID)
+	assertXDestination(t, byID)
+	assertZennDestination(t, byID)
+}
+
+func assertNoteDestination(t *testing.T, byID map[string]PublicationDestinationRate) {
+	t.Helper()
+	nNote, ok := byID["note"]
+	if !ok {
+		t.Fatalf("no note row")
+	}
+	if nNote.CitedRuns != 2 || nNote.Rate.Display(i18n.EN) != "20.0% (n=2/10)" {
+		t.Errorf("note rate = %+v, want 2 of 10 judgeable answers", nNote)
+	}
+	if nNote.CitationCount != 3 || nNote.Share.Display(i18n.EN) != "37.5% (n=3/8)" {
+		t.Errorf("note citations = %+v, want 3 of the group's 8 citations", nNote)
+	}
+	if len(nNote.ObservedHosts) != 2 {
+		t.Fatalf("note observed hosts = %+v, want the two raw hosts", nNote.ObservedHosts)
+	}
+	if nNote.ObservedHosts[0].Host != "note.com" || nNote.ObservedHosts[1].Host != "www.note.com" {
+		t.Errorf("note hosts = %+v, want the raw host spellings kept", nNote.ObservedHosts)
+	}
+	if nNote.ObservedHosts[1].Citations != 2 {
+		t.Errorf("www.note.com citations = %d, want 2", nNote.ObservedHosts[1].Citations)
+	}
+}
+
+func assertXDestination(t *testing.T, byID map[string]PublicationDestinationRate) {
+	t.Helper()
+	x := byID["x"]
+	if x.CitedRuns != 2 || x.Rate.D != 10 || x.CitationCount != 3 {
+		t.Errorf("x row = %+v, want 2 cited answers and 3 citations", x)
+	}
+	if x.Questions[0].Rate.Display(i18n.EN) != "20.0% (n=1/5)" || x.Questions[0].CitationCount != 2 {
+		t.Errorf("x Q01 = %+v, want one answer with two citations (x.com + twitter.com)", x.Questions[0])
+	}
+	if x.Questions[1].Rate.Display(i18n.EN) != "20.0% (n=1/5)" || x.Questions[1].CitationCount != 1 {
+		t.Errorf("x Q02 = %+v, want t.co counted once", x.Questions[1])
+	}
+}
+
+func assertZennDestination(t *testing.T, byID map[string]PublicationDestinationRate) {
+	t.Helper()
+	zenn := byID["zenn"]
+	if zenn.Rate.Display(i18n.EN) != "0.0% (n=0/10)" {
+		t.Errorf("zenn rate = %q, want a measured no-citation rate, not unmeasured", zenn.Rate.Display(i18n.EN))
+	}
+	if len(zenn.ObservedHosts) != 0 {
+		t.Errorf("zenn observed hosts = %+v, want none", zenn.ObservedHosts)
+	}
+	if zenn.Questions[2].Rate.Measured() || zenn.Questions[2].UnknownRuns != 1 {
+		t.Errorf("zenn Q03 = %+v, want n=0/0 and the unknown count", zenn.Questions[2])
+	}
+}
+
+func TestPublicationDestinationUnmeasuredAndUnknownAreDistinct(t *testing.T) {
+	runs := []sqlite.Run{
+		run(1, "openai", "m", "smoke", "Q01", false, "observed", "success", "2026-11-12T01:00:00Z"),
+		run(2, "openai", "m", "smoke", "Q01", false, "observed", "success", "2026-11-12T01:00:00Z"),
+		run(3, "openai", "m", "regular", "Q01", false, "unknown", "success", "2026-11-12T01:00:00Z"),
+		run(4, "openai", "m", "regular", "Q01", false, "unknown", "success", "2026-11-12T01:00:00Z"),
+	}
+	destinations := []PublicationDestination{{ID: "note", Label: "note", Hosts: []string{"note.com"}}}
+	groups := Build(runs, nil, Options{Destinations: destinations})
+	byStage := map[string]Group{}
+	for _, group := range groups {
+		byStage[group.Stage] = group
+	}
+	smoke := byStage["smoke"].PublicationDestinations[0]
+	if smoke.Rate.Display(i18n.EN) != "0.0% (n=0/2)" {
+		t.Errorf("smoke rate = %q, want a measured no-citation rate", smoke.Rate.Display(i18n.EN))
+	}
+	if smoke.Share.Measured() {
+		t.Errorf("smoke share = %+v, want unmeasured when there are no citations", smoke.Share)
+	}
+	regular := byStage["regular"].PublicationDestinations[0]
+	if regular.Rate.Measured() || regular.Rate.Display(i18n.EN) != "— (not measured) (n=0/0)" {
+		t.Errorf("regular rate = %q, want unmeasured, not zero", regular.Rate.Display(i18n.EN))
+	}
+	if regular.Questions[0].UnknownRuns != 2 {
+		t.Errorf("regular unknown runs = %d, want 2", regular.Questions[0].UnknownRuns)
+	}
+}
+
+func TestPublicationDestinationsDoNotCrossGroups(t *testing.T) {
+	runs := []sqlite.Run{
+		run(1, "openai", "m", "smoke", "Q01", false, "observed", "success", "2026-11-12T01:00:00Z"),
+		run(2, "gemini", "m", "smoke", "Q01", false, "observed", "success", "2026-11-12T01:00:00Z"),
+	}
+	citations := []sqlite.CitationRow{
+		{RunID: 1, Position: 1, Hostname: host("note.com")},
+		{RunID: 2, Position: 1, Hostname: host("note.com")},
+	}
+	groups := Build(runs, citations, Options{Destinations: []PublicationDestination{
+		{ID: "note", Hosts: []string{"note.com"}},
+	}})
+	if len(groups) != 2 {
+		t.Fatalf("groups = %d, want one per provider", len(groups))
+	}
+	for _, group := range groups {
+		destination := group.PublicationDestinations[0]
+		if destination.Rate.Display(i18n.EN) != "100.0% (n=1/1)" {
+			t.Errorf("%s destination rate = %q, want 1/1 inside its own group",
+				group.Provider, destination.Rate.Display(i18n.EN))
+		}
+	}
+}
+
+func TestPublicationDestinationAliasesAreExplicit(t *testing.T) {
+	runs := []sqlite.Run{
+		run(1, "openai", "m", "smoke", "Q01", false, "observed", "success", "2026-11-12T01:00:00Z"),
+	}
+	citations := []sqlite.CitationRow{
+		{RunID: 1, Position: 1, Hostname: host("twitter.com")},
+		{RunID: 1, Position: 2, Hostname: host("t.co")},
+	}
+	withoutAlias := Build(runs, citations, Options{Destinations: []PublicationDestination{
+		{ID: "x", Label: "X", Hosts: []string{"x.com"}},
+	}})[0].PublicationDestinations[0]
+	if withoutAlias.CitedRuns != 0 || withoutAlias.Rate.Display(i18n.EN) != "0.0% (n=0/1)" {
+		t.Errorf("without an alias, twitter.com/t.co must not be merged into x.com: %+v", withoutAlias)
+	}
+	withAlias := Build(runs, citations, Options{Destinations: []PublicationDestination{
+		{ID: "x", Label: "X", Hosts: []string{"x.com", "twitter.com", "t.co"}},
+	}})[0].PublicationDestinations[0]
+	if withAlias.CitedRuns != 1 || withAlias.CitationCount != 2 {
+		t.Errorf("explicit aliases = %+v, want one cited answer with two citations", withAlias)
+	}
+}
+
 func TestBuildReportsMixedMeasurementConditions(t *testing.T) {
 	first := run(1, "openai", "m", "smoke", "Q01", false, "observed", "success", "2026-11-12T01:00:00Z")
 	first.ToolVersion = "0.1.0+norm3"

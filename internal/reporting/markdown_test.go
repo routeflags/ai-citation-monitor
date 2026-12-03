@@ -223,6 +223,103 @@ func TestBuildListsTheConfiguredConditions(t *testing.T) {
 // the conditions (the fact, read from the records) and next to the rate (what it means
 // for the number). A confirmed or undeclared list gets no caution: the rate means what
 // it always meant.
+func TestBuildShowsPublicationDestinationRatesPerQuestion(t *testing.T) {
+	runs := []sqlite.Run{
+		{
+			ID: 1, Provider: "openai", Model: "gpt-test", Stage: "smoke",
+			QuestionKey: "Q01", QuestionText: "What is Example?", Category: "definition",
+			Status: "success", CitationObservability: "observed",
+			StartedAtUTC: "2026-11-12T01:00:00Z", APIEndpointVersion: "responses/v1",
+		},
+		{
+			ID: 2, Provider: "openai", Model: "gpt-test", Stage: "smoke",
+			QuestionKey: "Q01", QuestionText: "What is Example?", Category: "definition",
+			Status: "success", CitationObservability: "observed",
+			StartedAtUTC: "2026-11-12T02:00:00Z", APIEndpointVersion: "responses/v1",
+		},
+		{
+			ID: 3, Provider: "openai", Model: "gpt-test", Stage: "smoke",
+			QuestionKey: "Q02", QuestionText: "Where to read more?", Category: "list",
+			Status: "success", CitationObservability: "unknown",
+			StartedAtUTC: "2026-11-12T03:00:00Z", APIEndpointVersion: "responses/v1",
+		},
+	}
+	citations := []sqlite.CitationRow{
+		{RunID: 1, Position: 1, RawURL: "https://note.com/a", Hostname: stringPointer("note.com")},
+		{RunID: 1, Position: 2, RawURL: "https://x.com/a", Hostname: stringPointer("x.com")},
+		{RunID: 2, Position: 1, RawURL: "https://www.note.com/b", Hostname: stringPointer("www.note.com")},
+	}
+	destinations := []analysis.PublicationDestination{
+		{ID: "note", Label: "note", Hosts: []string{"note.com"}},
+		{ID: "x", Label: "X", Hosts: []string{"x.com"}},
+	}
+	result := &analysis.Result{
+		Period: analysis.Period{Label: "2026-11-12:2026-11-12"},
+		Groups: analysis.Build(runs, citations, analysis.Options{Destinations: destinations}),
+		Runs:   runs,
+		Totals: analysis.Totals{RunsTotal: 3, RunsSuccess: 3, RunsUnknown: 1},
+	}
+	cfg := &config.Config{
+		SiteID: "demo", OwnDomain: "example.shop", Market: "ja-JP",
+		PublicationDestinations: []config.PublicationDestination{
+			{ID: "note", Label: "note", Hosts: []string{"note.com"}},
+			{ID: "x", Label: "X", Hosts: []string{"x.com"}},
+		},
+	}
+	markdown := Build(result, Options{Config: cfg, Language: i18n.EN, GeneratedAt: "2026-11-15T00:00:00Z"})
+	for _, want := range []string{
+		"### Publication destinations: citation rate per question",
+		"| note | note.com | 2 | 100.0% (n=2/2) | 2 | 66.7% (n=2/3) |",
+		"| X | x.com | 1 | 50.0% (n=1/2) | 1 | 33.3% (n=1/3) |",
+		"| note | Q01 | definition | What is Example? | 2 | 100.0% (n=2/2) | 2 | 0 |",
+		"| note | Q02 | list | Where to read more? | 0 | — (not measured) (n=0/0) | 0 | 1 |",
+		"| note | www.note.com | 1 |",
+		"Unknown answers in this group: 1",
+		"not evidence that publishing on a destination causes citations",
+		"| publication destinations | note (note.com); X (x.com) |",
+	} {
+		if !strings.Contains(markdown, want) {
+			t.Errorf("report does not contain %q:\n%s", want, markdown)
+		}
+	}
+
+	ja := Build(result, Options{Config: cfg, Language: i18n.JA, GeneratedAt: "2026-11-15T00:00:00Z"})
+	for _, want := range []string{
+		"### 掲載先候補: 質問別の引用状況",
+		"| note | Q01 | definition | What is Example? | 2 | 100.0%（n=2/2） | 2 | 0 |",
+		"このグループの unknown 回答: 1 件",
+		"掲載が引用を増やす因果効果ではない",
+	} {
+		if !strings.Contains(ja, want) {
+			t.Errorf("Japanese report does not contain %q:\n%s", want, ja)
+		}
+	}
+}
+
+func TestBuildShowsPublicationDestinationsWhenThePeriodHasNoRuns(t *testing.T) {
+	empty := &analysis.Result{Period: analysis.Period{Label: "2026-11-13:2026-11-13"}}
+	cfg := &config.Config{
+		SiteID: "demo", OwnDomain: "example.shop", Market: "ja-JP",
+		PublicationDestinations: []config.PublicationDestination{{ID: "note", Label: "note", Hosts: []string{"note.com"}}},
+	}
+	markdown := Build(empty, Options{Config: cfg, Language: i18n.EN, GeneratedAt: "2026-11-15T00:00:00Z"})
+	for _, want := range []string{
+		"### Publication destinations: citation rate per question",
+		"— (not measured)",
+	} {
+		if !strings.Contains(markdown, want) {
+			t.Errorf("empty-period report is missing %q:\n%s", want, markdown)
+		}
+	}
+}
+
+func TestBuildOmitsPublicationDestinationsWhenNoneAreConfigured(t *testing.T) {
+	markdown := Build(sampleResult(t), Options{Language: i18n.EN, GeneratedAt: "2026-11-15T00:00:00Z"})
+	if strings.Contains(markdown, "Publication destinations:") {
+		t.Errorf("a report without configured destinations must not add the section:\n%s", markdown)
+	}
+}
+
 func TestBuildShowsTheRecordedBrandTermsStatus(t *testing.T) {
 	cases := []struct {
 		name      string

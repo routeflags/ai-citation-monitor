@@ -48,7 +48,7 @@ func Build(result *analysis.Result, opts Options) string {
 
 	writeConditions(&b, text, result, opts)
 	writeObserved(&b, text, result)
-	writeDerived(&b, text, lang, result)
+	writeDerived(&b, text, lang, result, opts.Config)
 	if opts.Compare != nil {
 		writeCompare(&b, text, lang, result, opts)
 	}
@@ -105,6 +105,7 @@ func writeConditions(b *strings.Builder, text labels, result *analysis.Result, o
 		{text.site, opts.Config.SiteID},
 		{text.ownDomain, opts.Config.OwnDomain + boolSuffix(text, opts.Config.HasSubdomains())},
 		{text.competitors, join(text, opts.Config.Competitors)},
+		{text.publicationDestinations, destinationConfigText(text, opts.Config.PublicationDestinations)},
 		{text.brandTerms, join(text, opts.Config.BrandTerms)},
 		{text.market, opts.Config.Market},
 	})
@@ -145,10 +146,10 @@ func writeObserved(b *strings.Builder, text labels, result *analysis.Result) {
 	b.WriteString("\n")
 }
 
-// writeDerived renders the five derived sections from one result. Each section is
-// its own function: they share only the table and "not measured" helpers, and a
-// reader looking for one section should not have to walk past the other four.
-func writeDerived(b *strings.Builder, text labels, lang i18n.Lang, result *analysis.Result) {
+// writeDerived renders the derived sections from one result. Each section is its
+// own function: they share only the table and "not measured" helpers, and a
+// reader looking for one section should not have to walk past the others.
+func writeDerived(b *strings.Builder, text labels, lang i18n.Lang, result *analysis.Result, cfg *config.Config) {
 	b.WriteString("## " + text.derivedH + "\n\n")
 	b.WriteString(text.derivedNote + "\n\n")
 	writeGeoRates(b, text, lang, result)
@@ -156,6 +157,7 @@ func writeDerived(b *strings.Builder, text labels, lang i18n.Lang, result *analy
 	writeCoverageRates(b, text, lang, result)
 	writeCompetitorRates(b, text, lang, result)
 	writeDomainShares(b, text, lang, result)
+	writePublicationDestinations(b, text, lang, result, cfg)
 }
 
 func writeGeoRates(b *strings.Builder, text labels, lang i18n.Lang, result *analysis.Result) {
@@ -267,6 +269,101 @@ func writeDomainShares(b *strings.Builder, text labels, lang i18n.Lang, result *
 		writeTable(b, []string{text.domain, text.classification, text.citationCount, text.share}, rows)
 		b.WriteString("\n")
 	}
+}
+
+// writePublicationDestinations renders the configured venues. The section is
+// omitted when no destination is configured, so users who do not use the
+// feature see the same report as before.
+func writePublicationDestinations(b *strings.Builder, text labels, lang i18n.Lang, result *analysis.Result, cfg *config.Config) {
+	configured := cfg != nil && len(cfg.PublicationDestinations) > 0
+	if !configured && !hasPublicationDestinations(result) {
+		return
+	}
+	b.WriteString("### " + text.publicationH + "\n\n")
+	b.WriteString(text.publicationNote + "\n\n")
+	if len(result.Groups) == 0 {
+		writeUnmeasured(b, lang)
+		return
+	}
+	for _, group := range result.Groups {
+		writeGroupHeading(b, group, "")
+		if len(group.PublicationDestinations) == 0 {
+			b.WriteString(text.noDestinations + "\n\n")
+			continue
+		}
+		rows := make([][]string, 0, len(group.PublicationDestinations))
+		for _, row := range group.PublicationDestinations {
+			rows = append(rows, []string{
+				row.Label, join(text, row.Hosts), fmt.Sprintf("%d", row.CitedRuns),
+				row.Rate.Display(lang), fmt.Sprintf("%d", row.CitationCount),
+				row.Share.Display(lang),
+			})
+		}
+		writeTable(b, []string{
+			text.destination, text.destinationHosts, text.citedAnswers,
+			text.acquireRate, text.citationCount, text.citationShare,
+		}, rows)
+		fmt.Fprintf(b, "\n"+text.publicationUnknownNote+"\n\n", group.RunsUnknown)
+
+		questionRows := make([][]string, 0)
+		for _, destination := range group.PublicationDestinations {
+			for _, question := range destination.Questions {
+				questionRows = append(questionRows, []string{
+					destination.Label, question.QuestionKey, zeroAsDash(question.Category),
+					question.QuestionText, fmt.Sprintf("%d", question.CitedRuns),
+					question.Rate.Display(lang), fmt.Sprintf("%d", question.CitationCount),
+					fmt.Sprintf("%d", question.UnknownRuns),
+				})
+			}
+		}
+		if len(questionRows) > 0 {
+			b.WriteString("**" + text.destinationQuestionsH + "**\n\n")
+			writeTable(b, []string{
+				text.destination, text.question, text.category, text.questionText,
+				text.citedAnswers, text.acquireRate, text.citationCount, text.unknown,
+			}, questionRows)
+			b.WriteString("\n")
+		}
+
+		hostRows := make([][]string, 0)
+		for _, destination := range group.PublicationDestinations {
+			for _, host := range destination.ObservedHosts {
+				hostRows = append(hostRows, []string{
+					destination.Label, host.Host, fmt.Sprintf("%d", host.Citations),
+				})
+			}
+		}
+		if len(hostRows) > 0 {
+			b.WriteString("**" + text.observedHostsH + "**\n\n")
+			writeTable(b, []string{text.destination, text.observedHost, text.citationCount}, hostRows)
+			b.WriteString("\n")
+		}
+	}
+}
+
+func hasPublicationDestinations(result *analysis.Result) bool {
+	for _, group := range result.Groups {
+		if len(group.PublicationDestinations) > 0 {
+			return true
+		}
+	}
+	return false
+}
+
+// destinationConfigText is the conditions-table view of the contract.
+func destinationConfigText(text labels, destinations []config.PublicationDestination) string {
+	if len(destinations) == 0 {
+		return text.none
+	}
+	parts := make([]string, 0, len(destinations))
+	for _, destination := range destinations {
+		label := destination.Label
+		if label == "" {
+			label = destination.ID
+		}
+		parts = append(parts, fmt.Sprintf("%s (%s)", label, strings.Join(destination.Hosts, ", ")))
+	}
+	return strings.Join(parts, "; ")
 }
 
 func writeCompare(b *strings.Builder, text labels, lang i18n.Lang, result *analysis.Result, opts Options) {

@@ -161,6 +161,54 @@ type DomainShare struct {
 	Share          Rate   `json:"share"`
 }
 
+// PublicationDestination is one configured place a user might publish. Hosts
+// are matched on a label boundary and never rewritten: they are aggregation
+// rules, while the citation row keeps the provider's raw URL and host.
+type PublicationDestination struct {
+	ID    string   `json:"id"`
+	Label string   `json:"label"`
+	Hosts []string `json:"hosts"`
+}
+
+// DestinationHost is the evidence view of one raw host that matched a
+// destination. The host is the citation row's host, exactly as stored.
+type DestinationHost struct {
+	Host      string `json:"host"`
+	Citations int    `json:"citations"`
+}
+
+// DestinationQuestion is one question inside one destination and one group. Its
+// rate divides judgeable runs of that question; the citation count is separate
+// and can be larger (one answer can cite the destination twice). UnknownRuns is
+// repeated across destinations because it belongs to the question, not to a
+// destination.
+type DestinationQuestion struct {
+	QuestionKey   string `json:"question_key"`
+	QuestionText  string `json:"question_text"`
+	Category      string `json:"category"`
+	CitedRuns     int    `json:"cited_runs"`
+	Rate          Rate   `json:"rate"`
+	CitationCount int    `json:"citation_count"`
+	UnknownRuns   int    `json:"unknown_runs"`
+}
+
+// PublicationDestinationRate is one destination inside one provider x model x
+// stage group. The answer rate and the citation share have different
+// denominators on purpose: answers can cite several destinations, so the rates
+// are not a partition; citations can repeat a destination, so the share counts
+// citations, not answers.
+type PublicationDestinationRate struct {
+	ID            string                `json:"id"`
+	Label         string                `json:"label"`
+	Hosts         []string              `json:"hosts"`
+	CitedRuns     int                   `json:"cited_runs"`
+	Rate          Rate                  `json:"rate"`
+	CitationCount int                   `json:"citation_count"`
+	Share         Rate                  `json:"share"`
+	Questions     []DestinationQuestion `json:"questions"`
+	ObservedHosts []DestinationHost     `json:"observed_hosts"`
+}
+
 // DomainRate is the competitor citation rate of one domain.
 type DomainRate struct {
 	Domain         string `json:"domain"`
@@ -181,14 +229,18 @@ type Group struct {
 	RunsCancelled int    `json:"runs_cancelled"`
 	RunsUnknown   int    `json:"runs_unknown"`
 
-	CitedOwn        Rate           `json:"cited_own"`
-	BrandMentioned  Rate           `json:"brand_mentioned"`
-	PerQuestion     []QuestionRate `json:"per_question"`
-	Coverage        Coverage       `json:"coverage"`
-	DomainShare     []DomainShare  `json:"domain_share"`
-	CompetitorRate  []DomainRate   `json:"competitor_rate"`
-	CitationTotal   int            `json:"citation_total"`
-	UnknownMentions int            `json:"unknown_mentions"`
+	CitedOwn       Rate           `json:"cited_own"`
+	BrandMentioned Rate           `json:"brand_mentioned"`
+	PerQuestion    []QuestionRate `json:"per_question"`
+	Coverage       Coverage       `json:"coverage"`
+	DomainShare    []DomainShare  `json:"domain_share"`
+	CompetitorRate []DomainRate   `json:"competitor_rate"`
+	// PublicationDestinations is the configured-venue view. It is separate
+	// from competitor_rate: a destination is not a competitor, and a venue can
+	// also be a competitor without the two numbers being exclusive.
+	PublicationDestinations []PublicationDestinationRate `json:"publication_destinations"`
+	CitationTotal           int                          `json:"citation_total"`
+	UnknownMentions         int                          `json:"unknown_mentions"`
 
 	// MixedConditions names the measurement conditions that are not the same inside
 	// this group, e.g. "tool_version: 0.1.0+norm3, 0.2.0+norm4". Empty means the
@@ -279,6 +331,9 @@ type Options struct {
 	Subdomains  bool
 	Competitors []string
 	Roster      []string
+	// Destinations are publication venues. They are aggregation rules only:
+	// they never change a citation's raw URL or host.
+	Destinations []PublicationDestination
 }
 
 // groupKey is the group identity as one string: provider, model and stage, joined by
@@ -357,6 +412,7 @@ func buildGroup(bucket *acc, byRun map[int64][]sqlite.CitationRow, opts Options)
 	citations := make([]sqlite.CitationRow, 0, 16)
 	perQuestion := map[string][]sqlite.Run{}
 	unknownQuestions := map[string]bool{}
+	questionMeta, questionUnknown := questionIndex(bucket.runs)
 	for _, run := range bucket.runs {
 		group.countRun(run)
 		if run.CitationObservability != observabilityObserved {
@@ -384,7 +440,27 @@ func buildGroup(bucket *acc, byRun map[int64][]sqlite.CitationRow, opts Options)
 	group.PerQuestion = questionRates(perQuestion)
 	group.Coverage = buildCoverage(judged, unknownQuestions, perQuestion, opts.Roster)
 	group.DomainShare, group.CompetitorRate, group.CitationTotal = buildDomains(citations, judged, opts)
+	group.PublicationDestinations = buildPublicationDestinations(
+		citations, judged, perQuestion, questionMeta, questionUnknown,
+		opts.Destinations, group.CitationTotal)
 	return group
+}
+
+// questionIndex keeps the text/category of every question that appeared in the
+// group, including questions whose answers were all unknown. A destination rate
+// for such a question must print n=0 (unmeasured), not disappear.
+func questionIndex(runs []sqlite.Run) (map[string]sqlite.Run, map[string]int) {
+	meta := map[string]sqlite.Run{}
+	unknown := map[string]int{}
+	for _, run := range runs {
+		if _, ok := meta[run.QuestionKey]; !ok {
+			meta[run.QuestionKey] = run
+		}
+		if run.CitationObservability != observabilityObserved {
+			unknown[run.QuestionKey]++
+		}
+	}
+	return meta, unknown
 }
 
 // countRun adds one run to the status totals. RunsUnknown is counted separately
@@ -622,4 +698,122 @@ func domainRates(aggregated map[string]bool, perRun map[int64]map[string]bool, r
 		return rates[i].Domain < rates[j].Domain
 	})
 	return rates
+}
+
+// buildPublicationDestinations counts each configured destination independently.
+//
+// The answer rate uses judgeable runs as the denominator and counts a run once
+// per destination, however many citations of it the answer had. CitationCount
+// counts the citations themselves, so it can be larger. The share denominator is
+// every citation in the group, not the number of answers: an answer can cite
+// several destinations, so the answer rates are not exclusive and are never
+// printed as if they partitioned the sample.
+func buildPublicationDestinations(
+	citations []sqlite.CitationRow,
+	judgedRuns []sqlite.Run,
+	perQuestion map[string][]sqlite.Run,
+	questionMeta map[string]sqlite.Run,
+	questionUnknown map[string]int,
+	destinations []PublicationDestination,
+	totalCitations int,
+) []PublicationDestinationRate {
+	if len(destinations) == 0 {
+		return nil
+	}
+	perRun := make([]map[int64]bool, len(destinations))
+	perRunCitations := make([]map[int64]int, len(destinations))
+	citationCounts := make([]int, len(destinations))
+	hostCounts := make([]map[string]int, len(destinations))
+	for index := range destinations {
+		perRun[index] = map[int64]bool{}
+		perRunCitations[index] = map[int64]int{}
+		hostCounts[index] = map[string]int{}
+	}
+	for _, citation := range citations {
+		host := hostName(citation)
+		index := matchPublicationDestination(host, destinations)
+		if index < 0 {
+			continue
+		}
+		citationCounts[index]++
+		perRun[index][citation.RunID] = true
+		perRunCitations[index][citation.RunID]++
+		if host != "(no host)" {
+			hostCounts[index][host]++
+		}
+	}
+
+	questionKeys := make([]string, 0, len(questionMeta))
+	for key := range questionMeta {
+		questionKeys = append(questionKeys, key)
+	}
+	sort.Strings(questionKeys)
+
+	rates := make([]PublicationDestinationRate, 0, len(destinations))
+	for index, destination := range destinations {
+		questions := make([]DestinationQuestion, 0, len(questionKeys))
+		for _, key := range questionKeys {
+			judged := perQuestion[key]
+			cited, citationsOfQuestion := 0, 0
+			for _, run := range judged {
+				if perRun[index][run.ID] {
+					cited++
+				}
+				citationsOfQuestion += perRunCitations[index][run.ID]
+			}
+			meta := questionMeta[key]
+			questions = append(questions, DestinationQuestion{
+				QuestionKey:   key,
+				QuestionText:  meta.QuestionText,
+				Category:      meta.Category,
+				CitedRuns:     cited,
+				Rate:          NewRate(cited, len(judged)),
+				CitationCount: citationsOfQuestion,
+				UnknownRuns:   questionUnknown[key],
+			})
+		}
+
+		observedHosts := make([]DestinationHost, 0, len(hostCounts[index]))
+		for host, count := range hostCounts[index] {
+			observedHosts = append(observedHosts, DestinationHost{Host: host, Citations: count})
+		}
+		sort.Slice(observedHosts, func(i, j int) bool { return observedHosts[i].Host < observedHosts[j].Host })
+
+		label := destination.Label
+		if label == "" {
+			label = destination.ID
+		}
+		rates = append(rates, PublicationDestinationRate{
+			ID:            destination.ID,
+			Label:         label,
+			Hosts:         append([]string(nil), destination.Hosts...),
+			CitedRuns:     len(perRun[index]),
+			Rate:          NewRate(len(perRun[index]), len(judgedRuns)),
+			CitationCount: citationCounts[index],
+			Share:         NewRate(citationCounts[index], totalCitations),
+			Questions:     questions,
+			ObservedHosts: observedHosts,
+		})
+	}
+	return rates
+}
+
+// matchPublicationDestination returns the destination with the longest
+// configured host that contains host on a label boundary. Validation refuses
+// overlapping destinations, but the longest-match rule keeps a hand-edited
+// config deterministic. -1 means no configured destination.
+func matchPublicationDestination(host string, destinations []PublicationDestination) int {
+	best, bestLength := -1, -1
+	for index, destination := range destinations {
+		for _, configured := range destination.Hosts {
+			if !domain.IsOwnDomain(host, configured, true) {
+				continue
+			}
+			length := len(domain.CanonicalHost(configured))
+			if length > bestLength {
+				best, bestLength = index, length
+			}
+		}
+	}
+	return best
 }

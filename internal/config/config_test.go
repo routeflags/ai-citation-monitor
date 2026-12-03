@@ -1,6 +1,8 @@
 package config
 
 import (
+	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 )
@@ -57,6 +59,84 @@ func TestProblemsRejectsAPublicSuffixCompetitor(t *testing.T) {
 
 // Two spellings of the same suffix are one problem, and the message names the
 // canonical value that the report would actually match.
+func TestPublicationDestinationsCanonicalizeAndRoundTrip(t *testing.T) {
+	cfg := usableConfig()
+	cfg.PublicationDestinations = []PublicationDestination{{
+		ID: " note ", Hosts: []string{"https://WWW.Note.com/path", "note.com", ""},
+	}}
+	cfg.ApplyDefaults()
+	if problems := cfg.Problems(); len(problems) != 0 {
+		t.Fatalf("problems = %v, want none", problems)
+	}
+	destination := cfg.PublicationDestinations[0]
+	if destination.ID != "note" || destination.Label != "note" {
+		t.Errorf("id/label = %q / %q, want normalized note", destination.ID, destination.Label)
+	}
+	if want := []string{"www.note.com", "note.com"}; !reflect.DeepEqual(destination.Hosts, want) {
+		t.Errorf("hosts = %v, want %v", destination.Hosts, want)
+	}
+
+	noBody := false
+	cfg.StoreAnswerBody = &noBody
+	path := filepath.Join(t.TempDir(), "aicm.toml")
+	if err := Save(path, cfg); err != nil {
+		t.Fatal(err)
+	}
+	loaded, _, err := Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(loaded.PublicationDestinations, cfg.PublicationDestinations) {
+		t.Errorf("round trip = %+v, want %+v", loaded.PublicationDestinations, cfg.PublicationDestinations)
+	}
+	if loaded.HasAnswerBody() {
+		t.Error("store_answer_body was lost after the publication-destination block")
+	}
+}
+
+func TestPublicationDestinationsRejectOverlapAndBadHosts(t *testing.T) {
+	for _, c := range []struct {
+		name         string
+		destinations []PublicationDestination
+		want         string
+	}{
+		{
+			name: "overlapping hosts",
+			destinations: []PublicationDestination{
+				{ID: "note", Hosts: []string{"note.com"}},
+				{ID: "blog", Hosts: []string{"blog.note.com"}},
+			},
+			want: "overlap",
+		},
+		{
+			name:         "public suffix",
+			destinations: []PublicationDestination{{ID: "hosted", Hosts: []string{"github.io"}}},
+			want:         "public suffix",
+		},
+		{
+			name: "duplicate id",
+			destinations: []PublicationDestination{
+				{ID: "note", Hosts: []string{"note.com"}},
+				{ID: "note", Hosts: []string{"note.jp"}},
+			},
+			want: "duplicate publication destination id",
+		},
+		{
+			name:         "no hosts",
+			destinations: []PublicationDestination{{ID: "note"}},
+			want:         "has no hosts",
+		},
+	} {
+		cfg := usableConfig()
+		cfg.PublicationDestinations = c.destinations
+		cfg.ApplyDefaults()
+		problems := strings.Join(cfg.Problems(), "\n")
+		if !strings.Contains(problems, c.want) {
+			t.Errorf("%s: problems = %v, want %q", c.name, cfg.Problems(), c.want)
+		}
+	}
+}
+
 func TestProblemsReportsEachInvalidSuffixOnce(t *testing.T) {
 	cfg := usableConfig()
 	cfg.Competitors = []string{"co.jp", "https://co.jp/", "github.io"}

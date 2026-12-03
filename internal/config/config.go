@@ -62,6 +62,18 @@ type Providers struct {
 	Grok       ProviderConfig  `toml:"grok"`
 }
 
+// PublicationDestination is one place a user might publish (note, X, ...).
+//
+// Hosts are matched on a label boundary, so `note.com` includes `www.note.com`.
+// Different registrable domains are never merged automatically: listing
+// `x.com` and `twitter.com` under one destination is the explicit alias. The
+// same applies to shorteners such as `t.co`.
+type PublicationDestination struct {
+	ID    string   `toml:"id"`
+	Label string   `toml:"label"`
+	Hosts []string `toml:"hosts"`
+}
+
 // Limits bounds concurrency, request rate and retries.
 type Limits struct {
 	Concurrency int `toml:"concurrency"`
@@ -76,17 +88,18 @@ type ReportSettings struct {
 
 // Config is one site's configuration.
 type Config struct {
-	SiteID      string   `toml:"site_id"`
-	SiteName    string   `toml:"site_name"`
-	OwnDomain   string   `toml:"own_domain"`
-	Subdomains  *bool    `toml:"subdomains"`
-	Market      string   `toml:"market"`
-	Language    string   `toml:"language"`
-	QuestionSet string   `toml:"question_set"`
-	DB          string   `toml:"db"`
-	ReportDir   string   `toml:"report_dir"`
-	BrandTerms  []string `toml:"brand_terms"`
-	Competitors []string `toml:"competitors"`
+	SiteID                  string                   `toml:"site_id"`
+	SiteName                string                   `toml:"site_name"`
+	OwnDomain               string                   `toml:"own_domain"`
+	Subdomains              *bool                    `toml:"subdomains"`
+	Market                  string                   `toml:"market"`
+	Language                string                   `toml:"language"`
+	QuestionSet             string                   `toml:"question_set"`
+	DB                      string                   `toml:"db"`
+	ReportDir               string                   `toml:"report_dir"`
+	BrandTerms              []string                 `toml:"brand_terms"`
+	Competitors             []string                 `toml:"competitors"`
+	PublicationDestinations []PublicationDestination `toml:"publication_destinations"`
 	// StoreAnswerBody keeps the answer text and the raw JSON in the database. When
 	// false, only the answer hash is written (the C1 contract's O20: the answer is
 	// not kept in a Git-tracked database). Nil means "not set": keep the body.
@@ -177,9 +190,34 @@ func Load(path string) (*Config, []string, error) {
 // applied in order because the report language reads the site language.
 func (c *Config) ApplyDefaults() {
 	c.applySiteDefaults()
+	c.applyPublicationDefaults()
 	c.applyLimitDefaults()
 	c.applyReportDefaults()
 	c.applyProviderDefaults()
+}
+
+// applyPublicationDefaults canonicalises the aggregation rules once, at the
+// boundary, so the validator, the report and the saved file use one spelling.
+func (c *Config) applyPublicationDefaults() {
+	for index := range c.PublicationDestinations {
+		destination := &c.PublicationDestinations[index]
+		destination.ID = strings.TrimSpace(destination.ID)
+		destination.Label = strings.TrimSpace(destination.Label)
+		if destination.Label == "" {
+			destination.Label = destination.ID
+		}
+		seen := map[string]bool{}
+		hosts := make([]string, 0, len(destination.Hosts))
+		for _, host := range destination.Hosts {
+			canonical := domain.CanonicalConfiguredDomain(host)
+			if canonical == "" || seen[canonical] {
+				continue
+			}
+			seen[canonical] = true
+			hosts = append(hosts, canonical)
+		}
+		destination.Hosts = hosts
+	}
 }
 
 func (c *Config) applySiteDefaults() {
@@ -298,6 +336,7 @@ func (c *Config) Problems() []string {
 			"competitor %q is a public suffix, so every site under it would count as that competitor; register a registrable domain instead",
 			competitor))
 	}
+	problems = append(problems, c.publicationDestinationProblems()...)
 	if strings.TrimSpace(c.Market) == "" {
 		problems = append(problems, "market is empty (the same question in another market is a different measurement)")
 	}
@@ -330,6 +369,83 @@ func publicSuffixCompetitors(competitors []string) []string {
 	}
 	sort.Strings(invalid)
 	return invalid
+}
+
+// publicationDestinationID is the stable JSON/table key. A slug keeps the key
+// readable in a report and in a JSON consumer without quoting rules.
+var publicationDestinationID = regexp.MustCompile(`^[a-z][a-z0-9_-]*$`)
+
+// publicationDestinationProblems validates the aggregation contract. A host is
+// matched on a label boundary; the same host (or a parent/child host) in two
+// destinations would be ambiguous, so it is refused rather than silently
+// assigned by list order.
+// PublicationDestinationProblems exposes the aggregation-rule validation to a
+// read-only command that renders the destination table but does not run a
+// measurement.
+func (c *Config) PublicationDestinationProblems() []string {
+	return c.publicationDestinationProblems()
+}
+
+func (c *Config) publicationDestinationProblems() []string {
+	problems := []string{}
+	seenIDs := map[string]bool{}
+	for _, destination := range c.PublicationDestinations {
+		problems = append(problems, publicationIDProblems(destination, seenIDs)...)
+		problems = append(problems, publicationHostProblems(destination)...)
+	}
+	return append(problems, publicationOverlapProblems(c.PublicationDestinations)...)
+}
+
+func publicationIDProblems(destination PublicationDestination, seenIDs map[string]bool) []string {
+	if destination.ID == "" {
+		return []string{"publication destination has no id"}
+	}
+	problems := []string{}
+	if !publicationDestinationID.MatchString(destination.ID) {
+		problems = append(problems, fmt.Sprintf(
+			"publication destination %q has an invalid id; use lower-case letters, digits, - and _ (start with a letter)",
+			destination.ID))
+	}
+	if seenIDs[destination.ID] {
+		problems = append(problems, fmt.Sprintf("duplicate publication destination id %q", destination.ID))
+	}
+	seenIDs[destination.ID] = true
+	return problems
+}
+
+func publicationHostProblems(destination PublicationDestination) []string {
+	if len(destination.Hosts) == 0 {
+		return []string{fmt.Sprintf(
+			"publication destination %q has no hosts (list the domains or hosts it covers)", destination.ID)}
+	}
+	problems := []string{}
+	for _, host := range destination.Hosts {
+		if domain.IsPublicSuffix(host) {
+			problems = append(problems, fmt.Sprintf(
+				"publication destination %q host %q is a public suffix, so unrelated sites would be grouped into it; register a registrable domain or an explicit host instead",
+				destination.ID, host))
+		}
+	}
+	return problems
+}
+
+func publicationOverlapProblems(destinations []PublicationDestination) []string {
+	problems := []string{}
+	for first := 0; first < len(destinations); first++ {
+		for second := first + 1; second < len(destinations); second++ {
+			one, two := destinations[first], destinations[second]
+			for _, a := range one.Hosts {
+				for _, b := range two.Hosts {
+					if domain.IsOwnDomain(a, b, true) || domain.IsOwnDomain(b, a, true) {
+						problems = append(problems, fmt.Sprintf(
+							"publication destinations %q and %q overlap at %q / %q; a host must belong to one destination",
+							one.ID, two.ID, a, b))
+					}
+				}
+			}
+		}
+	}
+	return problems
 }
 
 var envName = regexp.MustCompile(`^[A-Z][A-Z0-9_]*$`)
@@ -414,11 +530,21 @@ func Save(path string, cfg *Config) error {
 	fmt.Fprintf(&b, "report_dir = %q\n", cfg.ReportDir)
 	fmt.Fprintf(&b, "brand_terms = %s\n", tomlStringSlice(cfg.BrandTerms))
 	fmt.Fprintf(&b, "competitors = %s\n", tomlStringSlice(cfg.Competitors))
-	b.WriteString("# false keeps only the answer hash: the text and the raw response are not\n")
+	b.WriteString("\n# false keeps only the answer hash: the text and the raw response are not\n")
 	b.WriteString("# written, for a database that is committed (C1 contract O20).\n")
-	fmt.Fprintf(&b, "store_answer_body = %t\n\n", cfg.HasAnswerBody())
+	fmt.Fprintf(&b, "store_answer_body = %t\n", cfg.HasAnswerBody())
 
-	b.WriteString("[report]\n")
+	// An array of tables changes TOML's current table, so it has to come after
+	// every top-level scalar. A key written after this block would belong to the
+	// last destination, not to the configuration.
+	for _, destination := range cfg.PublicationDestinations {
+		b.WriteString("\n[[publication_destinations]]\n")
+		fmt.Fprintf(&b, "id = %q\n", destination.ID)
+		fmt.Fprintf(&b, "label = %q\n", destination.Label)
+		fmt.Fprintf(&b, "hosts = %s\n", tomlStringSlice(destination.Hosts))
+	}
+
+	b.WriteString("\n[report]\n")
 	fmt.Fprintf(&b, "language = %q  # en or ja; the CLI and the help stay English\n\n", cfg.Report.Language)
 
 	b.WriteString("[providers.openai]\n")

@@ -66,7 +66,7 @@ func (a *App) runReport(cmd *cobra.Command, opts reportOptions) error {
 	}
 	analysisOpts, err := a.analysisOptions(ctx, db, cfg, project)
 	if err != nil {
-		return failf(ExitConfig, "db_unavailable", "%v", err)
+		return err
 	}
 
 	period, err := analysis.ParsePeriod(opts.period, a.NowUTC())

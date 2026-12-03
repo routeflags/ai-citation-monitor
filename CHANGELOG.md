@@ -40,11 +40,22 @@ All notable changes to this project are documented here. The format follows
   optional `export `, full-line `#` comments and matching quotes; malformed lines
   are reported by line number only. Other-readable `.env` files produce a
   warning (the mode is not changed).
+- Publication destinations: `[[publication_destinations]]` in `aicm.toml`
+  (`id`, `label`, `hosts`) registers candidate publishing venues separately from
+  competitors. Hosts include their subdomains; `x.com`/`twitter.com`/`t.co` are
+  merged only when listed together, and public suffixes or overlapping
+  destinations are refused. The report adds per-group and per-question cited
+  answers / judgeable answers with `n`, citation counts, citation share, an
+  observed-host evidence table, and explicit unknown/no-citation/unmeasured
+  wording. Raw citation URLs/hosts are unchanged; the table is observational,
+  not a causal effect of publishing there.
 
 ### Changed
 
 - `aicm run` resolves provider keys from the process environment and then the
   current directory's `.env`; the missing-credential error names both routes.
+- `aicm report`, `compare` and `trends` reject invalid publication-destination
+  configuration (overlap, public suffix, duplicate id) with exit 2.
 - `aicm init --non-interactive` keeps its existing success behavior, but now
   reports the question-set outcome (`questions: ...`) and whether it was
   created, imported, or skipped. No sample questions are generated.

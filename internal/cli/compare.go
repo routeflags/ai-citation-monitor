@@ -60,7 +60,7 @@ func (a *App) runCompare(cmd *cobra.Command, opts compareOptions) error {
 	}
 	analysisOpts, err := a.analysisOptions(ctx, db, cfg, project)
 	if err != nil {
-		return failf(ExitConfig, "db_unavailable", "%v", err)
+		return err
 	}
 
 	period, err := analysis.ParsePeriod(opts.period, a.NowUTC())
@@ -154,7 +154,7 @@ func (a *App) trendsCommand() *cobra.Command {
 			}
 			analysisOpts, err := a.analysisOptions(ctx, db, cfg, project)
 			if err != nil {
-				return failf(ExitConfig, "db_unavailable", "%v", err)
+				return err
 			}
 			period, err := analysis.ParsePeriod(opts.period, a.NowUTC())
 			if err != nil {

@@ -29,6 +29,19 @@ brand_terms = ["Example", "Example Shop"]
 # only public AI answers are observed. Applied at report time.
 competitors = ["rival.example", "marketplace.example"]
 
+# Candidate publishing venues, separate from competitors. Hosts include their
+# subdomains (www.note.com -> note.com). Different registrable domains are
+# merged only when listed together; t.co is not resolved automatically.
+# [[publication_destinations]]
+# id = "note"
+# label = "note.com"
+# hosts = ["note.com"]
+#
+# [[publication_destinations]]
+# id = "x"
+# label = "X"
+# hosts = ["x.com", "twitter.com"]
+
 [report]
 # en (default) or ja. The CLI, --help and the errors stay English.
 language = "en"
