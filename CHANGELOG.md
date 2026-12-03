@@ -6,21 +6,13 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
-### Fixed
-
-- A binary built with `go install` or `go build` reports its own version instead
-  of a stale hardcoded release number: `aicm version` falls back to the module
-  version in the Go build info, and to `dev` when there is none. Release builds
-  still carry the tag.
+## [0.4.0] - 2026-12-04
 
 ### Added
 
 - Document the Homebrew install (`brew install routeflags/tap/aicm`), which
   installs the published prebuilt archive from `routeflags/homebrew-tap`. No
   apt/dnf, Scoop or container package yet.
-
-### Added
-
 - Add an AI-agent usage skill and link it from the README, covering safe setup,
   explicit authorization for live provider calls, evidence handling, and
   interpretation limits.
@@ -75,6 +67,7 @@ All notable changes to this project are documented here. The format follows
   current directory's `.env`; the missing-credential error names both routes.
 - `aicm report`, `compare` and `trends` reject invalid publication-destination
   configuration (overlap, public suffix, duplicate id) with exit 2.
+
 - `aicm init --non-interactive` keeps its existing success behavior, but now
   reports the question-set outcome (`questions: ...`) and whether it was
   created, imported, or skipped. No sample questions are generated.
@@ -82,6 +75,13 @@ All notable changes to this project are documented here. The format follows
   pressing Enter accepts a real default instead of saving an example. A
   `--skip-db` init with typed questions now prints a working recovery command
   that creates the database and imports the generated set.
+
+### Fixed
+
+- A binary built with `go install` or `go build` reports its own version instead
+  of a stale hardcoded release number: `aicm version` falls back to the module
+  version in the Go build info, and to `dev` when there is none. Release builds
+  still carry the tag.
 
 ## [0.3.1] - 2026-12-03
 

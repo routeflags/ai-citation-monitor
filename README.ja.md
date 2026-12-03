@@ -59,7 +59,7 @@ Windows は Formula の対象外です。
 実行する前に、公開された checksum と照合してください。
 
 ```bash
-VERSION=0.3.0                                       # ダウンロードしたリリース
+VERSION=0.4.0                                       # ダウンロードしたリリース
 ARCHIVE=ai-citation-monitor_${VERSION}_darwin_arm64.tar.gz   # 自分の環境に合わせる
 
 grep "$ARCHIVE" checksums.txt | shasum -a 256 -c -  # Linux は ... | sha256sum -c -
