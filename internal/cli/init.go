@@ -1,10 +1,8 @@
 package cli
 
 import (
-	"bufio"
 	"context"
 	"fmt"
-	"io"
 	"os"
 	"strings"
 
@@ -16,6 +14,7 @@ import (
 	"github.com/routeflags/ai-citation-monitor/internal/providers/anthropic"
 	"github.com/routeflags/ai-citation-monitor/internal/providers/grok"
 	"github.com/routeflags/ai-citation-monitor/internal/providers/perplexity"
+	"github.com/routeflags/ai-citation-monitor/internal/question"
 	"github.com/routeflags/ai-citation-monitor/internal/runner"
 	"github.com/routeflags/ai-citation-monitor/internal/storage/sqlite"
 )
@@ -35,14 +34,35 @@ type initOptions struct {
 	out            string
 	force          bool
 	skipDB         bool
+
+	// The question-set half of init. A generated set is written locally and
+	// imported; an existing set is imported; --no-questions skips both. Nothing
+	// is ever generated from a sample: only the questions the operator typed are
+	// written.
+	questionsFile  string
+	questionsOut   string
+	noQuestions    bool
+	forceQuestions bool
 }
 
 func (a *App) initCommand() *cobra.Command {
 	opts := initOptions{}
 	cmd := &cobra.Command{
 		Use:   "init",
-		Short: "Create aicm.toml and the database project row",
-		Long: `Create the configuration file and the project row.
+		Short: "Create aicm.toml, the project row and the first question set",
+		Long: `Create the configuration file, the project row and, interactively, the
+first question set.
+
+Prompts show examples as "(e.g. ...)" and defaults as "[...]". An example is
+never saved unless you type it: pressing Enter keeps the default. Questions are
+entered locally and written to questions.yml; no provider API is called and no
+question text is generated.
+
+--non-interactive never invents sample questions. Pass --questions-file to
+import an existing YAML question set, or --no-questions to skip the question
+set explicitly. Without either, init writes the configuration and the project
+row, skips questions, and says so. Existing config and question files are kept
+unless --force / --force-questions says otherwise.
 
 Credentials are never written: the configuration stores the NAME of the
 environment variable that carries the key (for example OPENAI_API_KEY).`,
@@ -65,13 +85,33 @@ environment variable that carries the key (for example OPENAI_API_KEY).`,
 	flags.StringVar(&opts.out, "out", "", "configuration file to write (default: the --config path)")
 	flags.BoolVar(&opts.force, "force", false, "overwrite an existing configuration file")
 	flags.BoolVar(&opts.skipDB, "skip-db", false, "write the configuration but do not create the database")
+	flags.StringVar(&opts.questionsFile, "questions-file", "", "import this YAML question set during init instead of entering questions")
+	flags.StringVar(&opts.questionsOut, "questions-out", "", "where init writes interactively entered questions (default: questions.yml beside the config)")
+	flags.BoolVar(&opts.noQuestions, "no-questions", false, "do not create or import a question set")
+	flags.BoolVar(&opts.forceQuestions, "force-questions", false, "overwrite an existing file at the generated questions path")
 	return cmd
 }
 
 func (a *App) runInit(cmd *cobra.Command, opts initOptions) error {
+	interactive := !opts.nonInteractive && isTerminal(a.In)
+	return a.runInitMode(cmd, opts, interactive)
+}
+
+// runInitMode is runInit with the prompt decision injected, so tests can drive
+// the interactive flow without a pseudo-terminal. The command calls it with
+// "stdin is a terminal and --non-interactive is absent".
+func (a *App) runInitMode(cmd *cobra.Command, opts initOptions, interactive bool) error {
 	ctx := cmd.Context()
+	if ctx == nil {
+		// A command built directly (not through Execute) has no context. init is
+		// still a normal program action, so run it on the background context.
+		ctx = context.Background()
+	}
 	path := a.initConfigPath(opts)
 
+	if err := validateInitOptions(opts, interactive); err != nil {
+		return err
+	}
 	if _, err := os.Stat(path); err == nil && !opts.force {
 		return failf(ExitConfig, "config_exists",
 			"%s already exists; pass --force to overwrite it", path)
@@ -81,9 +121,15 @@ func (a *App) runInit(cmd *cobra.Command, opts initOptions) error {
 	if existing, _, err := config.Load(path); err == nil {
 		cfg = existing
 	}
+	// Apply the defaults before prompting: the value in [brackets] is exactly what
+	// pressing Enter keeps. The examples shown as (e.g. ...) are never defaults.
+	cfg.ApplyDefaults()
 
-	if !opts.nonInteractive && isTerminal(a.In) {
-		if err := a.prompt(cfg); err != nil {
+	var entered []question.Question
+	if interactive {
+		var err error
+		entered, err = a.prompt(cfg, opts.noQuestions || opts.questionsFile != "")
+		if err != nil {
 			return err
 		}
 	}
@@ -98,24 +144,64 @@ func (a *App) runInit(cmd *cobra.Command, opts initOptions) error {
 			"the configuration is incomplete: %s", strings.Join(problems, "; "))
 	}
 
+	// Validate (and, for a generated set, refuse to overwrite) before writing the
+	// configuration, so a question-file problem does not leave a half-finished init.
+	plan, err := a.prepareInitQuestions(opts, cfg, interactive, entered)
+	if err != nil {
+		return err
+	}
+	if plan.set != nil {
+		cfg.QuestionSet = plan.path
+	}
+
 	if err := config.Save(path, cfg); err != nil {
 		return failf(ExitConfig, "config_write_failed", "cannot write %s: %v", path, err)
 	}
 
-	createdDB, err := createProjectRow(ctx, cfg, opts.skipDB)
+	createdDB, projectID, err := createProjectRow(ctx, cfg, opts.skipDB)
+	if err != nil {
+		return err
+	}
+	questions, err := a.commitInitQuestions(ctx, cfg, plan, opts, projectID, createdDB != "")
 	if err != nil {
 		return err
 	}
 
 	if a.JSON {
 		return a.PrintJSON(map[string]any{
-			"config":     path,
-			"db":         createdDB,
-			"site_id":    cfg.SiteID,
-			"own_domain": cfg.OwnDomain,
+			"config":             path,
+			"db":                 createdDB,
+			"site_id":            cfg.SiteID,
+			"own_domain":         cfg.OwnDomain,
+			"questions_file":     questions.Path,
+			"questions_inserted": questions.Inserted,
+			"questions_updated":  questions.Updated,
+			"question_set":       questions.SetStatus,
+			"questions_skipped":  questions.SkippedReason,
 		})
 	}
-	a.printInitNextSteps(cfg, path, createdDB)
+	a.printInitNextSteps(cfg, path, createdDB, questions)
+	return nil
+}
+
+// validateInitOptions rejects flag combinations that would make init ambiguous.
+// A skipped question set is a choice, never a fallback that writes a sample.
+func validateInitOptions(opts initOptions, interactive bool) error {
+	if opts.noQuestions && opts.questionsFile != "" {
+		return failf(ExitConfig, "usage", "--no-questions and --questions-file cannot be used together")
+	}
+	if opts.questionsFile != "" && opts.questionsOut != "" {
+		return failf(ExitConfig, "usage", "--questions-out is for the generated set; it cannot be combined with --questions-file")
+	}
+	if opts.questionsFile != "" && opts.forceQuestions {
+		return failf(ExitConfig, "usage", "--force-questions is for the generated set; it cannot be combined with --questions-file")
+	}
+	if opts.questionsFile != "" && opts.skipDB {
+		return failf(ExitConfig, "usage", "--skip-db cannot import --questions-file; import it later with `aicm questions import`")
+	}
+	if opts.questionsOut != "" && !interactive {
+		return failf(ExitConfig, "usage", "--questions-out needs interactive questions; use --questions-file or --no-questions without a terminal")
+	}
 	return nil
 }
 
@@ -168,88 +254,42 @@ func applyInitFlags(cmd *cobra.Command, cfg *config.Config, opts initOptions) {
 	}
 }
 
-// createProjectRow writes the project row and returns the database path. With
-// --skip-db it writes nothing and returns "".
-func createProjectRow(ctx context.Context, cfg *config.Config, skipDB bool) (string, error) {
+// createProjectRow writes the project row and returns the database path and the
+// project id. With --skip-db it writes nothing and returns "" and 0.
+func createProjectRow(ctx context.Context, cfg *config.Config, skipDB bool) (string, int64, error) {
 	if skipDB {
-		return "", nil
+		return "", 0, nil
 	}
 	db, err := sqlite.Open(cfg.DB)
 	if err != nil {
-		return "", failf(ExitConfig, "db_unavailable", "cannot open database %s: %v", cfg.DB, err)
+		return "", 0, failf(ExitConfig, "db_unavailable", "cannot open database %s: %v", cfg.DB, err)
 	}
 	defer db.Close()
-	if _, err := db.EnsureProject(ctx, sqlite.Project{
+	projectID, err := db.EnsureProject(ctx, sqlite.Project{
 		SiteID: cfg.SiteID, Name: cfg.SiteName, OwnDomain: cfg.OwnDomain,
 		Subdomains: cfg.HasSubdomains(), Market: cfg.Market, Language: cfg.Language,
-	}); err != nil {
-		return "", failf(ExitConfig, "db_unavailable", "cannot create the project row: %v", err)
+	})
+	if err != nil {
+		return "", 0, failf(ExitConfig, "db_unavailable", "cannot create the project row: %v", err)
 	}
-	return db.Path(), nil
+	return db.Path(), projectID, nil
 }
 
-func (a *App) printInitNextSteps(cfg *config.Config, path, createdDB string) {
+func (a *App) printInitNextSteps(cfg *config.Config, path, createdDB string, questions initQuestionsResult) {
 	fmt.Fprintf(a.Out, "config: %s\n", path)
 	if createdDB != "" {
 		fmt.Fprintf(a.Out, "db:     %s\n", createdDB)
 	}
+	fmt.Fprintf(a.Out, "questions: %s\n", questions.describe())
 	fmt.Fprintf(a.Out, "\nnext steps:\n")
-	fmt.Fprintf(a.Out, "  1. aicm questions import --file questions.yml   (or questions.csv)\n")
+	if questions.Imported() {
+		fmt.Fprintf(a.Out, "  1. aicm questions list\n")
+	} else {
+		fmt.Fprintf(a.Out, "  1. aicm questions import --file questions.yml   (or questions.csv)\n")
+	}
 	fmt.Fprintf(a.Out, "  2. export %s=...   (never put the key in the config)\n", cfg.Providers.OpenAI.APIKeyEnv)
-	fmt.Fprintf(a.Out, "  3. aicm run --provider openai --repeat 1 --dry-run\n")
+	fmt.Fprintf(a.Out, "  3. aicm run --provider openai --model YOUR_SUPPORTED_MODEL --repeat 1 --dry-run\n")
 	fmt.Fprintf(a.Out, "  4. aicm report --period 30d\n")
-}
-
-func (a *App) prompt(cfg *config.Config) error {
-	reader := bufio.NewReader(a.In)
-	ask := func(label, current string) (string, error) {
-		suffix := ""
-		if current != "" {
-			suffix = " [" + current + "]"
-		}
-		fmt.Fprintf(a.Err, "%s%s: ", label, suffix)
-		line, err := reader.ReadString('\n')
-		if err != nil && err != io.EOF {
-			return "", failf(ExitConfig, "input_failed", "cannot read input: %v", err)
-		}
-		value := strings.TrimSpace(line)
-		if value == "" {
-			return current, nil
-		}
-		return value, nil
-	}
-
-	var err error
-	if cfg.SiteID, err = ask("site_id", cfg.SiteID); err != nil {
-		return err
-	}
-	if cfg.OwnDomain, err = ask("own_domain (host only)", cfg.OwnDomain); err != nil {
-		return err
-	}
-	if cfg.SiteName, err = ask("site name", cfg.SiteName); err != nil {
-		return err
-	}
-	market := cfg.Market
-	if market == "" {
-		market = config.DefaultMarket
-	}
-	if cfg.Market, err = ask("market", market); err != nil {
-		return err
-	}
-	brand := strings.Join(cfg.BrandTerms, ",")
-	if brand, err = ask("brand terms (comma separated)", brand); err != nil {
-		return err
-	}
-	cfg.BrandTerms = splitList(brand)
-	competitors := strings.Join(cfg.Competitors, ",")
-	if competitors, err = ask("competitor domains (comma separated)", competitors); err != nil {
-		return err
-	}
-	cfg.Competitors = splitList(competitors)
-	if cfg.DB, err = ask("database path", cfg.DB); err != nil {
-		return err
-	}
-	return nil
 }
 
 // isTerminal reports whether stream is a terminal. Asking about stdin (may we

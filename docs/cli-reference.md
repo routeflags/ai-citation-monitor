@@ -56,7 +56,7 @@ With `--json`, a failure is `{"error":{"code":2,"reason":"config_incomplete","me
 Reasons are stable strings: `config_incomplete`, `config_invalid`, `auth_missing`,
 `model_missing`, `questions_missing`,
 `api_failure`, `partial_failure`, `evidence_inconsistent`, `question_set_invalid`,
-`period_invalid`, `usage`.
+`question_file_exists`, `period_invalid`, `usage`.
 
 ## init
 
@@ -65,12 +65,68 @@ aicm init [--non-interactive] [--site-id ID] [--site-name NAME] [--own-domain HO
           [--market ja-JP] [--language ja] [--report-language en|ja]
           [--brand-terms A,B] [--competitors D1,D2]
           [--db-path PATH] [--report-dir DIR] [--out FILE] [--force] [--skip-db]
+          [--questions-file FILE | --no-questions]
+          [--questions-out FILE] [--force-questions]
 ```
 
-Writes the configuration and creates the project row. Interactive when stdin is a
+Writes the configuration and creates the project row. In a terminal it also
+offers to create the first question set (below). Interactive when stdin is a
 terminal and `--non-interactive` is absent. A configuration file is never
 overwritten without `--force`. Only the flags you actually pass override an
 existing configuration.
+
+### Interactive prompts and the first question set
+
+Prompts show a fictional Wiki as an example and put the current/default value in
+brackets:
+
+```text
+site_id (e.g. example-wiki):
+own_domain (e.g. wiki.example.org):
+site name (e.g. Example Wiki):
+market [ja-JP]:
+brand terms (e.g. Example Wiki,Example):
+competitor domains (e.g. reference.example):
+database path [measurements/aicm.db]:
+```
+
+`(e.g. ...)` is an illustration, not a default. Pressing Enter keeps the value in
+`[...]`; the example is saved only when it is typed. After the site fields, init
+asks for the first questions (text and category; Enter on the text finishes). It
+writes `questions.yml` (default: beside the configuration; `--questions-out FILE`
+changes it), validates it with strict stage nesting, imports it, and records the
+question-set provenance. The generated set uses the confirmed project fields,
+`set_version: 1.0.0`, a `smoke` stage (1 run per question), an `initial` stage
+(3 runs per question), and `brand_terms_status: proposed` (init cannot know
+whether the term list is final). `aicm questions list` and a dry-run with a chosen
+provider/model (`aicm run --provider P --model M --dry-run`) work immediately
+after init. Init never calls a provider, needs no key, and does not generate
+question text.
+
+`--no-questions` skips the prompts and creates no question file. A generated
+`questions.yml` is never overwritten without `--force-questions`; an existing
+configuration needs `--force`. Both checks run before anything is written.
+`--questions-out` and `--force-questions` apply only to the generated set;
+combining either with `--questions-file` (or combining `--no-questions` with
+`--questions-file`) is a usage error. `init` upserts question rows like
+`questions import`; replacing the YAML file does not delete questions already
+stored.
+
+With `--non-interactive`, question data is explicit: pass `--questions-file
+questions.yml` to import an existing YAML set (CSV stays the separate `aicm
+questions import` workflow), or `--no-questions` to skip. Without either, init
+writes the configuration and project row, skips questions, and prints
+`questions: not created (...)`; it never invents sample questions. Existing
+automation that omits both keeps working.
+
+`--skip-db` writes the configuration but creates no database. Interactive
+questions can still be written to `questions.yml`, but they are not imported.
+`--questions-file` cannot be combined with `--skip-db`; import it later with
+`aicm questions import`.
+
+To add questions later, edit `questions.yml` (raise `set_version` when a text
+changes) and run `aicm questions import --file questions.yml --strict`, or add
+one with `aicm questions add`.
 
 `[report] language` follows `--language` unless `--report-language` says
 otherwise: an operator who measures in Japanese expects the report in Japanese.
@@ -96,6 +152,8 @@ aicm questions import --file questions.yml|questions.csv [--stage smoke] [--chec
 - A question version is derived from the question text unless you pass `--version`.
   Editing a text therefore starts a new version and never silently reuses an old
   measurement.
+- `aicm init` can write and import the first YAML set interactively, or import
+  one with `--questions-file`. CSV lists still use `questions import`.
 - `import --check` validates and prints the summary without writing anything.
 - `import --strict` turns the stage nesting warning into an error (exit 1, and not a
   single row is written). Without it a broken nesting only warns — and a broken

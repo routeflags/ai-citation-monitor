@@ -15,6 +15,12 @@ Use `aicm` as a sample-based measurement tool, not as a source of general AI sea
 4. Keep API keys out of config files, command history, logs, issues, and Git. Configuration stores only environment-variable names. Never print or request the secret value in chat; if a key is missing, tell the user which provider variable they need to supply.
 5. A live run sends prompts and site/business context to a third-party provider and may incur charges. **Never make live provider calls unless the user has explicitly authorized the specific provider/model, question scope, and run.** A configured key or a previous approval is not authorization for a new run.
 
+## Setup through init
+
+`aicm init` writes the initial configuration through the database project row. In a terminal it also asks for the first questions (text and category), writes `questions.yml`, and imports it, so `aicm questions list` and a dry-run with a chosen provider/model (`aicm run --provider PROVIDER --model MODEL --dry-run`) work immediately. The prompts show a fictional Wiki as `(e.g. ...)` and the current/default value in `[...]`; an example is never a default and is saved only if the user types it. The flow is local: it needs no provider key and makes no network call.
+
+For automation, pass the site flags and make the question half explicit: `--questions-file questions.yml` imports an existing YAML set, or `--no-questions` skips it. With neither, init skips questions and never invents sample questions. Both an existing configuration (`--force`) and an existing generated question file (`--force-questions`) require explicit opt-in before replacement.
+
 ## Safe measurement workflow
 
 1. Review the question set and confirm that edits to question text also update its `version` or `set_version`; changing wording changes the measurement identity.
@@ -53,7 +59,8 @@ Use `aicm` as a sample-based measurement tool, not as a source of general AI sea
 ## Common commands
 
 ```sh
-aicm init --non-interactive --site-id SITE --own-domain example.com --brand-terms "Brand"
+aicm init --non-interactive --site-id SITE --own-domain example.com --brand-terms "Brand" --no-questions
+# or: --questions-file questions.yml (an existing YAML set)
 aicm questions import --file questions.yml --check --strict
 aicm questions list
 aicm run --provider openai --model MODEL --stage smoke --repeat 1 --dry-run

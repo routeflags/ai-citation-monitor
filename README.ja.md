@@ -83,16 +83,31 @@ Homebrew・apt/dnf・Scoop・コンテナイメージは用意していません
 
 ## クイックスタート
 
-### 1. プロジェクト作成と質問の登録
+### 1. プロジェクト作成と最初の質問の登録
+
+対話モードの `aicm init` は、`aicm.toml`・DB のプロジェクト行・最初の質問セットを一度に作ります。
+
+```bash
+aicm init
+```
+
+プロンプトは架空の Wiki を例にします（`site_id (e.g. example-wiki)`、`own_domain (e.g. wiki.example.org)`）。`(e.g. ...)` は入力例であり既定値ではありません。Enter を押すと `[...]` の値が残ります。最初の質問文とカテゴリを入力すると、`questions.yml` を書き出して DB に登録し、次の手順を表示します。直後から `aicm questions list` と、provider / model を指定した dry-run（`aicm run --provider openai --model MODEL --dry-run`）が使えます。`init` はプロバイダー API を呼ばず、質問文を生成しません。
+
+自動化ではフラグで値を渡します。この経路はサンプル質問を作りません。既存の質問セットを `--questions-file` で渡すか、`--no-questions` で質問セットを明示的に省略してください。
 
 ```bash
 aicm init --non-interactive \
   --site-id example-shop \
   --own-domain example.shop \
-  --brand-terms "Example"
+  --brand-terms "Example" \
+  --questions-file examples/questions.yml
 
-aicm questions import --file examples/questions.yml
+# いまは省略して後から登録する場合:
+# aicm init --non-interactive ... --no-questions
+# aicm questions import --file examples/questions.yml
 ```
+
+`init` は既存の `aicm.toml` を `--force` なしで上書きせず、生成済みの `questions.yml` も `--force-questions` なしでは上書きしません。生成先を変えるには `--questions-out FILE` を使います。
 
 サンプル質問ファイルの `site_id` は `example-shop` です。実際の計測では、ドメイン・ブランド名・質問文を自社用に変更してください。期間比較の際は質問セットのバージョンを管理します。
 
@@ -123,6 +138,8 @@ stages:
     runs_per_question: 3
     question_ids: [Q01, Q02]
 ```
+
+`aicm init` は確認した入力からこの形のセットを書き出します。`set_version: 1.0.0`、`smoke`（質問ごとに 1 run）と `initial`（3 runs）の 2 ステージで、どちらにも入力した全質問が入ります。
 
 `aicm questions import --file questions.yml --check` は検算だけを行い、何も書きません。見るのはステージの入れ子（`smoke` ⊆ `initial`、`regular` があればさらにその下）、`runs_per_question`（1〜5）、ステージごとの往復回数です。`--check` を外すと保存され、`aicm questions list` で中身を確認できます。
 
@@ -198,7 +215,7 @@ aicm verify
 
 | コマンド | 機能 |
 |---|---|
-| `aicm init` | 設定ファイルとSQLiteの初期化 |
+| `aicm init` | 設定ファイル・SQLite・最初の質問セットの初期化 |
 | `aicm questions add\|list\|import` | 質問の追加・一覧・インポート |
 | `aicm run` | API計測・事前確認・実行記録 |
 | `aicm report` | Markdownレポート生成 |

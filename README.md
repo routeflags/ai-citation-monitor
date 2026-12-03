@@ -88,16 +88,42 @@ A recorded, offline walkthrough of setup and a dry run. It does not make live AP
 
 ## Quick start
 
-### 1. Create a project and import questions
+### 1. Create a project and the first questions
+
+Run `aicm init` interactively to create `aicm.toml`, the database project row and
+the first question set in one pass:
+
+```bash
+aicm init
+```
+
+The prompts use a fictional Wiki as an example (`site_id (e.g. example-wiki)`,
+`own_domain (e.g. wiki.example.org)`). Values marked `(e.g. ...)` are
+illustrations, not defaults; pressing Enter keeps the value in `[...]`. Enter the
+first question texts and categories, and init writes `questions.yml`, imports it,
+and prints the next steps. Afterwards `aicm questions list` and a dry-run with a
+chosen provider/model (`aicm run --provider openai --model MODEL --dry-run`) work
+immediately. Init never calls a provider and never generates question text.
+
+For automation, pass the values as flags. This path never invents sample
+questions: give it an existing set with `--questions-file`, or skip the question
+set explicitly with `--no-questions`:
 
 ```bash
 aicm init --non-interactive \
   --site-id example-shop \
   --own-domain example.shop \
-  --brand-terms "Example"
+  --brand-terms "Example" \
+  --questions-file examples/questions.yml
 
-aicm questions import --file examples/questions.yml
+# or skip now and import later:
+# aicm init --non-interactive ... --no-questions
+# aicm questions import --file examples/questions.yml
 ```
+
+`init` refuses to overwrite an existing `aicm.toml` without `--force` and an
+existing generated `questions.yml` without `--force-questions`. Use
+`--questions-out FILE` to write the generated set elsewhere.
 
 The example question set uses `site_id: example-shop`. For a real project, replace the sample domain, brand terms, and questions with your own and keep their versions stable between comparisons.
 
@@ -128,6 +154,10 @@ stages:
     runs_per_question: 3
     question_ids: [Q01, Q02]
 ```
+
+`aicm init` writes a set in this shape from the answers you confirm: `set_version:
+1.0.0`, a `smoke` stage with 1 run per question, and an `initial` stage with 3
+runs per question. Both stages contain every question you entered.
 
 `aicm questions import --file questions.yml --check` validates the file and writes nothing: the stage nesting (`smoke` ⊆ `initial` ⊆ `regular` when present), `runs_per_question` (1–5), and the round-trip count per stage. Drop `--check` to store the set; `aicm questions list` shows what is stored.
 
@@ -203,7 +233,7 @@ This is a single small sample, not evidence that changing a question causes more
 
 | Command | Purpose |
 |---|---|
-| `aicm init` | Initialize project configuration and SQLite storage |
+| `aicm init` | Initialize project configuration, SQLite storage and optionally the first question set |
 | `aicm questions add\|list\|import` | Manage and version questions |
 | `aicm run` | Execute, preview, and record provider calls |
 | `aicm report` | Generate a Markdown report |

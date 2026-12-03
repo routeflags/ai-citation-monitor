@@ -14,6 +14,18 @@ All notable changes to this project are documented here. The format follows
 - `aicm --help` points AI agents to the usage skill with the source checkout
   path and a stable GitHub URL, so an installed binary can find the guide too.
   A test pins the root help text.
+- `aicm init` now creates the first question set in the same flow. Interactive
+  prompts show a fictional Wiki as `(e.g. ...)` and keep examples separate from
+  defaults, then ask for question text/category, write `questions.yml`, validate
+  it, and import it. New flags: `--questions-file`, `--questions-out`,
+  `--no-questions`, and `--force-questions`. A non-interactive init without
+  question data skips the set explicitly and never creates sample questions.
+
+### Changed
+
+- `aicm init --non-interactive` keeps its existing success behavior, but now
+  reports the question-set outcome (`questions: ...`) and whether it was
+  created, imported, or skipped. No sample questions are generated.
 
 ## [0.3.1] - 2026-12-03
 

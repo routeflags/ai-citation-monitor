@@ -42,7 +42,9 @@ type Question struct {
 	Text     string `yaml:"text" json:"text"`
 	Category string `yaml:"category" json:"category"`
 	Language string `yaml:"language" json:"language"`
-	Version  string `yaml:"version" json:"version"`
+	// Version is omitted when empty: the importer derives it from the text, and a
+	// generated question set should not carry a blank version key.
+	Version string `yaml:"version,omitempty" json:"version"`
 }
 
 // Stage is one execution size.
