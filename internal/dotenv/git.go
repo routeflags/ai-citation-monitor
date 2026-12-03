@@ -88,6 +88,9 @@ func readIndex(path string) (map[string]bool, error) {
 		return nil, fmt.Errorf("unsupported Git index version %d", version)
 	}
 	count := int(binary.BigEndian.Uint32(data[8:12]))
+	if count > (len(data)-12)/64 {
+		return nil, fmt.Errorf("git index entry count %d does not fit the file", count)
+	}
 	entries := make(map[string]bool, count)
 	offset := 12
 	for index := 0; index < count; index++ {
@@ -95,8 +98,20 @@ func readIndex(path string) (map[string]bool, error) {
 			return nil, fmt.Errorf("truncated Git index at entry %d", index+1)
 		}
 		flags := binary.BigEndian.Uint16(data[offset+60 : offset+62])
+		// Index v3 may add a 16-bit extended-flags field before the path
+		// (skip-worktree / intent-to-add). CE_EXTENDED (0x4000) in the main
+		// flags says it is present. Reading the path two bytes early turns
+		// `.env` into a different byte string, which would let a tracked
+		// credential file be overwritten.
+		extra := 0
+		if flags&0x4000 != 0 {
+			extra = 2
+		}
 		nameLength := int(flags & 0x0FFF)
-		nameStart := offset + 62
+		nameStart := offset + 62 + extra
+		if nameStart > len(data) {
+			return nil, fmt.Errorf("truncated Git index entry %d", index+1)
+		}
 		nameEnd := nameStart + nameLength
 		if nameLength == 0x0FFF {
 			nul := bytes.IndexByte(data[nameStart:], 0)
@@ -109,7 +124,7 @@ func readIndex(path string) (map[string]bool, error) {
 			return nil, fmt.Errorf("truncated Git index path at entry %d", index+1)
 		}
 		entries[string(data[nameStart:nameEnd])] = true
-		offset += (62 + (nameEnd - nameStart) + 8) &^ 7
+		offset += (62 + extra + (nameEnd - nameStart) + 8) &^ 7
 	}
 	return entries, nil
 }

@@ -22,7 +22,7 @@ func EnsureGitignore(path string) (bool, error) {
 	}
 	for _, line := range strings.Split(string(data), "\n") {
 		trimmed := strings.TrimSpace(line)
-		if trimmed == ".env" || trimmed == "/.env" {
+		if trimmed == ".env" || trimmed == "/.env" || trimmed == "*.env" || trimmed == ".env*" {
 			return false, nil
 		}
 	}

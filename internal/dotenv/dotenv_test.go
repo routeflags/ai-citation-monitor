@@ -171,6 +171,21 @@ func TestWriteAppendUpdatesKeysAndKeepsOtherLines(t *testing.T) {
 	}
 }
 
+func TestWriteAppendKeepsAnExportPrefix(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, ".env")
+	if err := os.WriteFile(path, []byte("export OPENAI_API_KEY=old\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Write(path, map[string]string{"OPENAI_API_KEY": "new"}, WriteOptions{Append: true}); err != nil {
+		t.Fatal(err)
+	}
+	data, _ := os.ReadFile(path)
+	if !strings.Contains(string(data), "export OPENAI_API_KEY=new") {
+		t.Errorf("append dropped the export prefix: %q", data)
+	}
+}
+
 func TestWriteReplaceDropsOtherKeys(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, ".env")
@@ -183,6 +198,42 @@ func TestWriteReplaceDropsOtherKeys(t *testing.T) {
 	data, _ := os.ReadFile(path)
 	if strings.Contains(string(data), "KEEP=1") || !strings.Contains(string(data), "NEW_KEY=new") {
 		t.Errorf("replace result = %q", data)
+	}
+}
+
+func TestWriteRoundTripsAQuoteWrappedValue(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, ".env")
+	values := map[string]string{"DOUBLE": `"quoted"`, "SINGLE": `'quoted'`}
+	if _, err := Write(path, values, WriteOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	resolver, err := Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for key, want := range values {
+		if got := resolver.Values[key]; got != want {
+			t.Errorf("%s = %q, want %q", key, got, want)
+		}
+	}
+}
+
+func TestWritePreservesAnExistingMode(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, ".env")
+	if err := os.WriteFile(path, []byte("KEEP=1\n"), 0o640); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Write(path, map[string]string{"OPENAI_API_KEY": "secret"}, WriteOptions{Append: true}); err != nil {
+		t.Fatal(err)
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := info.Mode().Perm(); got != 0o640 {
+		t.Errorf("mode = %04o, want the existing 0640 (no automatic chmod)", got)
 	}
 }
 
@@ -229,6 +280,25 @@ func TestWriteRefusesAGitTrackedFile(t *testing.T) {
 	}
 }
 
+func TestWriteRefusesAGitTrackedFileWithExtendedFlags(t *testing.T) {
+	repo := t.TempDir()
+	if err := os.Mkdir(filepath.Join(repo, ".git"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	writeExtendedFakeIndex(t, filepath.Join(repo, ".git", "index"), ".env")
+	path := filepath.Join(repo, ".env")
+	tracked, err := IsTracked(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !tracked {
+		t.Fatal("a v3 index entry with extended flags must still be tracked")
+	}
+	if _, err := Write(path, map[string]string{"OPENAI_API_KEY": "secret"}, WriteOptions{}); err == nil {
+		t.Fatal("a tracked .env with extended flags was written")
+	}
+}
+
 func TestEnsureGitignoreAppendsOnlyOnce(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, ".gitignore")
@@ -268,13 +338,35 @@ func unsetEnvironment(t *testing.T, key string) {
 // tracked-file refusal be tested without invoking git.
 func writeFakeIndex(t *testing.T, path, name string) {
 	t.Helper()
-	entryLength := (62 + len(name) + 8) &^ 7
+	writeIndexEntry(t, path, name, 2, 0, false)
+}
+
+// writeExtendedFakeIndex is a version 3 index with the extended-flags field
+// present, which is what skip-worktree / intent-to-add entries use. The path
+// starts two bytes later than in the plain form.
+func writeExtendedFakeIndex(t *testing.T, path, name string) {
+	t.Helper()
+	writeIndexEntry(t, path, name, 3, 0, true)
+}
+
+func writeIndexEntry(t *testing.T, path, name string, version uint32, extendedFlags uint16, extended bool) {
+	t.Helper()
+	extra := 0
+	flags := uint16(len(name))
+	if extended {
+		extra = 2
+		flags |= 0x4000
+	}
+	entryLength := (62 + extra + len(name) + 8) &^ 7
 	entry := make([]byte, entryLength)
-	binary.BigEndian.PutUint16(entry[60:62], uint16(len(name)))
-	copy(entry[62:], name)
+	binary.BigEndian.PutUint16(entry[60:62], flags)
+	if extended {
+		binary.BigEndian.PutUint16(entry[62:64], extendedFlags)
+	}
+	copy(entry[62+extra:], name)
 	data := make([]byte, 12, 12+entryLength)
 	copy(data[0:4], "DIRC")
-	binary.BigEndian.PutUint32(data[4:8], 2)
+	binary.BigEndian.PutUint32(data[4:8], version)
 	binary.BigEndian.PutUint32(data[8:12], 1)
 	data = append(data, entry...)
 	if err := os.WriteFile(path, data, 0o644); err != nil {

@@ -409,7 +409,7 @@ func (a *App) printInitNextSteps(cfg *config.Config, path, createdDB string, que
 		steps = append(steps, "aicm questions import --file "+nonEmpty(questions.Path, "questions.yml")+"   (or questions.csv)")
 	}
 	steps = append(steps,
-		fmt.Sprintf("export %s=...   (never put the key in the config)", cfg.Providers.OpenAI.APIKeyEnv),
+		fmt.Sprintf("export %s=...   (or put it in .env; never put the value in the config)", cfg.Providers.OpenAI.APIKeyEnv),
 		"aicm run --provider openai --model YOUR_SUPPORTED_MODEL --repeat 1 --dry-run",
 		"aicm report --period 30d",
 	)

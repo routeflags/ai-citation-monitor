@@ -85,6 +85,9 @@ func TestDotEnvPermissionAndParseWarningsDoNotLeakValues(t *testing.T) {
 	t.Chdir(h.dir)
 	unsetEnvForTest(t, "OPENAI_API_KEY")
 	writeDotEnv(t, h.dir, "OPENAI_API_KEY=sk-dotenv-ok-secret\nsk-dotenv-malformed-secret\n", 0o644)
+	if err := os.Chmod(filepath.Join(h.dir, ".env"), 0o644); err != nil {
+		t.Fatal(err)
+	}
 
 	code, stdout, stderr := h.run("run", "--provider", "openai", "--model", "gpt-test",
 		"--repeat", "1", "--dry-run")
@@ -114,6 +117,14 @@ func TestDotEnvSecretDoesNotReachOutputsOrDatabase(t *testing.T) {
 		t.Fatalf("run = %d: %s", code, stderr)
 	}
 	assertNoSecret(t, secret, stdout, stderr)
+	if auth, _ := h.openaiAuth.Load().(string); auth != "Bearer "+secret {
+		t.Errorf("Authorization = %q, want the .env secret, not another value", auth)
+	}
+	for _, suffix := range []string{"", "-wal", "-shm"} {
+		if data, err := os.ReadFile(h.dbPath + suffix); err == nil {
+			assertNoSecret(t, secret, string(data))
+		}
+	}
 
 	exportPath := filepath.Join(h.dir, "export.jsonl")
 	if code, _, exportErr := h.run("export", "--format", "jsonl", "--out", exportPath); code != ExitOK {

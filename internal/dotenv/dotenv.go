@@ -226,7 +226,7 @@ func Write(path string, values map[string]string, opts WriteOptions) (WriteResul
 	}
 	result.GitignoreChanged = changed
 	if exists && !opts.Append && !opts.Replace {
-		result.SkippedReason = "file exists (pass --dotenv-append or --dotenv-replace)"
+		result.SkippedReason = "file exists; pass --dotenv-append or --dotenv-replace"
 		return result, nil
 	}
 
@@ -234,11 +234,54 @@ func Write(path string, values map[string]string, opts WriteOptions) (WriteResul
 	if err != nil {
 		return result, err
 	}
-	if err := os.WriteFile(path, content, 0o600); err != nil {
+	mode := os.FileMode(0o600)
+	if exists {
+		mode = info.Mode().Perm()
+	}
+	if err := writeAtomic(path, content, mode, exists); err != nil {
 		return result, err
 	}
 	result.Written = true
 	return result, nil
+}
+
+// writeAtomic writes a sibling temp file and renames it over the target. The
+// rename replaces a symlink itself rather than following it, and the final
+// Lstat closes the window where the target could be swapped between the first
+// check and the write. A failure leaves the old file intact.
+func writeAtomic(path string, content []byte, mode os.FileMode, existed bool) error {
+	temp, err := os.CreateTemp(filepath.Dir(path), ".env-aicm-*")
+	if err != nil {
+		return err
+	}
+	tempName := temp.Name()
+	defer func() { _ = os.Remove(tempName) }()
+	if err := temp.Chmod(mode); err != nil {
+		temp.Close()
+		return err
+	}
+	if _, err := temp.Write(content); err != nil {
+		temp.Close()
+		return err
+	}
+	if err := temp.Sync(); err != nil {
+		temp.Close()
+		return err
+	}
+	if err := temp.Close(); err != nil {
+		return err
+	}
+	if info, err := os.Lstat(path); err == nil {
+		if info.Mode()&os.ModeSymlink != 0 {
+			return fmt.Errorf("%s is a symbolic link; refusing to write through it", path)
+		}
+		if !existed {
+			return fmt.Errorf("%s appeared while writing; refusing to replace it", path)
+		}
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	return os.Rename(tempName, path)
 }
 
 func validateValues(values map[string]string) error {
@@ -287,6 +330,16 @@ func assignmentLines(values map[string]string) []string {
 }
 
 func assignment(key, value string) string {
+	// Our parser removes one matching pair of surrounding quotes. If the value
+	// itself starts and ends with the same quote, wrap it in the other quote so
+	// the pair we add is the one the parser removes.
+	if len(value) >= 2 && (value[0] == '\'' || value[0] == '"') && value[0] == value[len(value)-1] {
+		outer := byte('"')
+		if value[0] == '"' {
+			outer = '\''
+		}
+		return key + "=" + string(outer) + value + string(outer)
+	}
 	// Our parser trims around the value; quote only when that would lose data.
 	if strings.TrimSpace(value) != value {
 		return key + `="` + value + `"`
@@ -304,7 +357,9 @@ func upsert(data []byte, values map[string]string) []byte {
 	for index, raw := range lines {
 		line := strings.TrimSuffix(raw, "\r")
 		trimmed := strings.TrimSpace(line)
+		prefix := ""
 		if strings.HasPrefix(trimmed, "export ") || strings.HasPrefix(trimmed, "export\t") {
+			prefix = "export "
 			trimmed = strings.TrimSpace(trimmed[len("export"):])
 		}
 		equals := strings.IndexByte(trimmed, '=')
@@ -313,7 +368,7 @@ func upsert(data []byte, values map[string]string) []byte {
 		}
 		key := strings.TrimSpace(trimmed[:equals])
 		if value, ok := values[key]; ok && validKey(key) {
-			lines[index] = assignment(key, value)
+			lines[index] = prefix + assignment(key, value)
 			handled[key] = true
 		}
 	}

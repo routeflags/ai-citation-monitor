@@ -807,6 +807,81 @@ func TestInitRefusesASymlinkDotEnv(t *testing.T) {
 	}
 }
 
+func TestInitDotEnvOptionCombinationsAreRejected(t *testing.T) {
+	for _, c := range []struct {
+		name        string
+		opts        initOptions
+		interactive bool
+		noDotEnv    bool
+		want        string
+	}{
+		{
+			name:        "append and replace",
+			opts:        initOptions{dotenvAppend: true, dotenvReplace: true},
+			interactive: true, want: "cannot be used together",
+		},
+		{
+			name: "append without interactive entry",
+			opts: initOptions{dotenvAppend: true}, want: "need interactive key entry",
+		},
+		{
+			name: "replace without interactive entry",
+			opts: initOptions{dotenvReplace: true}, want: "need interactive key entry",
+		},
+		{
+			name: "append with dotenv disabled",
+			opts: initOptions{dotenvAppend: true}, interactive: true, noDotEnv: true,
+			want: "cannot be combined with --no-dotenv",
+		},
+	} {
+		f := newInitFixture(t)
+		f.app.NoDotEnv = c.noDotEnv
+		err := f.app.runInitMode(f.app.initCommand(), c.opts, c.interactive)
+		if err == nil {
+			t.Errorf("%s: init succeeded, want a usage error", c.name)
+			continue
+		}
+		exit := asExit(err)
+		if exit.Code != ExitConfig || exit.Reason != "usage" {
+			t.Errorf("%s: error = %d / %s, want 2 / usage", c.name, exit.Code, exit.Reason)
+		}
+		if !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%s: error = %v, want %q", c.name, err, c.want)
+		}
+	}
+}
+
+func TestInitDotEnvDisabledSkipsKeyPrompts(t *testing.T) {
+	for _, c := range []struct {
+		name  string
+		env   string
+		noDot bool
+	}{
+		{name: "flag", noDot: true},
+		{name: "environment", env: "1"},
+	} {
+		f := newInitFixture(t)
+		t.Chdir(f.dir)
+		f.app.NoDotEnv = c.noDot
+		if c.env != "" {
+			t.Setenv("AICM_NO_DOTENV", c.env)
+		}
+		f.input = strings.Join([]string{
+			"example-wiki", "wiki.example.org", "Example Wiki", "ja-JP",
+			"Example Wiki,Example", "reference.example", f.dbPath, "",
+		}, "\n") + "\n"
+		if err := f.runInteractive(initOptions{}); err != nil {
+			t.Fatalf("%s: init: %v\n%s", c.name, err, f.errOut.String())
+		}
+		if !strings.Contains(f.errOut.String(), "provider keys were not asked") {
+			t.Errorf("%s: key prompt skip was not reported:\n%s", c.name, f.errOut.String())
+		}
+		if _, err := os.Stat(filepath.Join(f.dir, ".env")); !os.IsNotExist(err) {
+			t.Errorf("%s: dotenv-disabled init wrote .env: %v", c.name, err)
+		}
+	}
+}
+
 func TestInitNonInteractiveDoesNotCreateDotEnv(t *testing.T) {
 	f := newInitFixture(t)
 	t.Chdir(f.dir)
