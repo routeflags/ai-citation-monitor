@@ -123,7 +123,10 @@ aicm init --non-interactive \
 
 `init` refuses to overwrite an existing `aicm.toml` without `--force` and an
 existing generated `questions.yml` without `--force-questions`. Use
-`--questions-out FILE` to write the generated set elsewhere.
+`--questions-out FILE` to write the generated set elsewhere; the path must end
+in `.yml`/`.yaml` and cannot be the configuration file or the database. Replacing
+a changed set bumps its numeric `set_version` (`1.0.0` -> `1.0.1`);
+`--set-version` sets it explicitly.
 
 The example question set uses `site_id: example-shop`. For a real project, replace the sample domain, brand terms, and questions with your own and keep their versions stable between comparisons.
 
@@ -157,7 +160,9 @@ stages:
 
 `aicm init` writes a set in this shape from the answers you confirm: `set_version:
 1.0.0`, a `smoke` stage with 1 run per question, and an `initial` stage with 3
-runs per question. Both stages contain every question you entered.
+runs per question. Both stages contain every question you entered. Replacing the
+set later upserts questions; questions already stored but absent from the new
+set stay active, and init warns about them (`aicm run` still plans them).
 
 `aicm questions import --file questions.yml --check` validates the file and writes nothing: the stage nesting (`smoke` ⊆ `initial` ⊆ `regular` when present), `runs_per_question` (1–5), and the round-trip count per stage. Drop `--check` to store the set; `aicm questions list` shows what is stored.
 

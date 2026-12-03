@@ -19,7 +19,7 @@ Use `aicm` as a sample-based measurement tool, not as a source of general AI sea
 
 `aicm init` writes the initial configuration through the database project row. In a terminal it also asks for the first questions (text and category), writes `questions.yml`, and imports it, so `aicm questions list` and a dry-run with a chosen provider/model (`aicm run --provider PROVIDER --model MODEL --dry-run`) work immediately. The prompts show a fictional Wiki as `(e.g. ...)` and the current/default value in `[...]`; an example is never a default and is saved only if the user types it. The flow is local: it needs no provider key and makes no network call.
 
-For automation, pass the site flags and make the question half explicit: `--questions-file questions.yml` imports an existing YAML set, or `--no-questions` skips it. With neither, init skips questions and never invents sample questions. Both an existing configuration (`--force`) and an existing generated question file (`--force-questions`) require explicit opt-in before replacement.
+For automation, pass the site flags and make the question half explicit: `--questions-file questions.yml` imports an existing YAML set, or `--no-questions` skips it. With neither, init skips questions and never invents sample questions. Both an existing configuration (`--force`) and an existing generated question file (`--force-questions`) require explicit opt-in before replacement; a generated path that is the configuration or database is rejected, and a changed replacement bumps `set_version` (or use `--set-version`). Re-importing upserts questions: questions already stored but absent from the new set stay active, and init warns about them.
 
 ## Safe measurement workflow
 

@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bytes"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -103,6 +104,10 @@ func TestInitPromptShowsExamplesSeparatelyFromDefaults(t *testing.T) {
 	if cfg.SiteID != "my-wiki" || cfg.OwnDomain != "my.example.org" || cfg.SiteName != "My Wiki" {
 		t.Fatalf("entered site fields = %q / %q / %q", cfg.SiteID, cfg.OwnDomain, cfg.SiteName)
 	}
+	if len(cfg.BrandTerms) != 0 || len(cfg.Competitors) != 0 {
+		t.Errorf("the brand/competitor examples were saved on Enter: brand=%v competitors=%v",
+			cfg.BrandTerms, cfg.Competitors)
+	}
 	if cfg.Market != config.DefaultMarket || cfg.DB != config.DefaultDBPath {
 		t.Errorf("defaults after Enter = market %q, db %q; want %q / %q",
 			cfg.Market, cfg.DB, config.DefaultMarket, config.DefaultDBPath)
@@ -151,6 +156,9 @@ func TestInitPromptReasksAnUnknownCategory(t *testing.T) {
 	if len(questions) != 1 || questions[0].Category != "definition" {
 		t.Fatalf("questions = %+v, want one definition question after the re-ask", questions)
 	}
+	if !strings.Contains(errOut.String(), "question 1 category [definition]") {
+		t.Errorf("the category prompt does not present its default:\n%s", errOut.String())
+	}
 	if !strings.Contains(errOut.String(), "category must be one of:") {
 		t.Errorf("no re-ask message:\n%s", errOut.String())
 	}
@@ -187,7 +195,7 @@ func assertInitConfig(t *testing.T, f *initFixture) *config.Config {
 		{"site_name", cfg.SiteName, "Example Wiki"},
 		{"market", cfg.Market, "ja-JP"},
 		{"language", cfg.Language, "ja"},
-		{"question_set", cfg.QuestionSet, f.questionsPath},
+		{"question_set", cfg.QuestionSet, ""},
 	} {
 		if check.got != check.want {
 			t.Errorf("config %s = %q, want %q", check.name, check.got, check.want)
@@ -306,15 +314,15 @@ func TestInitWritesTheGeneratedSetToQuestionsOut(t *testing.T) {
 	if err != nil {
 		t.Fatalf("load config: %v", err)
 	}
-	if cfg.QuestionSet != custom {
-		t.Errorf("config question_set = %q, want %q", cfg.QuestionSet, custom)
+	if cfg.QuestionSet != "" {
+		t.Errorf("config question_set = %q, want empty (unused and informational)", cfg.QuestionSet)
 	}
 }
 
 func TestInitSkipDBWritesTheQuestionFileWithoutImporting(t *testing.T) {
 	f := newInitFixture(t)
 	f.input = strings.Join([]string{
-		"example-wiki", "wiki.example.org", "Example Wiki", "", "", "", "",
+		"example-wiki", "wiki.example.org", "Example Wiki", "", "", "", f.dbPath,
 		"What is the main topic covered by Example Wiki?", "definition", "",
 	}, "\n") + "\n"
 	if err := f.runInteractive(initOptions{skipDB: true}); err != nil {
@@ -332,6 +340,19 @@ func TestInitSkipDBWritesTheQuestionFileWithoutImporting(t *testing.T) {
 	}
 	if !strings.Contains(f.out.String(), "written but not imported (--skip-db)") {
 		t.Errorf("stdout does not say the file was not imported:\n%s", f.out.String())
+	}
+	if !strings.Contains(f.out.String(), "aicm init --force --non-interactive --questions-file "+f.questionsPath) {
+		t.Errorf("stdout does not give a working recovery for --skip-db:\n%s", f.out.String())
+	}
+	// The printed recovery must actually create the database and import the set.
+	if code, stdout, stderr := f.runCLI("init", "--force", "--non-interactive",
+		"--questions-file", f.questionsPath); code != ExitOK {
+		t.Fatalf("the printed recovery failed = %d: %s", code, stderr)
+	} else if !strings.Contains(stdout, "inserted=1") {
+		t.Errorf("the recovery did not import the set:\n%s", stdout)
+	}
+	if got := f.count("SELECT COUNT(*) FROM questions"); got != 1 {
+		t.Errorf("questions after the recovery = %d, want 1", got)
 	}
 }
 
@@ -394,6 +415,10 @@ func TestInitRefusesToOverwriteAnExistingQuestionFile(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read questions: %v", err)
 	}
+	configBefore, err := os.ReadFile(f.configPath)
+	if err != nil {
+		t.Fatalf("read config: %v", err)
+	}
 
 	f.input = strings.Join([]string{
 		"", "", "", "", "", "", "",
@@ -414,6 +439,13 @@ func TestInitRefusesToOverwriteAnExistingQuestionFile(t *testing.T) {
 	if string(before) != string(after) {
 		t.Error("questions.yml changed even though the overwrite was refused")
 	}
+	configAfter, err := os.ReadFile(f.configPath)
+	if err != nil {
+		t.Fatalf("read config after refusal: %v", err)
+	}
+	if string(configBefore) != string(configAfter) {
+		t.Error("the configuration changed even though the overwrite was refused")
+	}
 
 	if err := f.runInteractive(initOptions{force: true, forceQuestions: true}); err != nil {
 		t.Fatalf("init with --force-questions: %v\n%s", err, f.errOut.String())
@@ -425,23 +457,213 @@ func TestInitRefusesToOverwriteAnExistingQuestionFile(t *testing.T) {
 	if len(set.Questions) != 2 || set.Questions[0].Text != "A different first question?" {
 		t.Errorf("overwritten set = %+v", set.Questions)
 	}
+	if set.SetVersion != "1.0.1" {
+		t.Errorf("set_version after a changed replacement = %q, want 1.0.1", set.SetVersion)
+	}
+	if !strings.Contains(f.errOut.String(), "set_version 1.0.0 -> 1.0.1") {
+		t.Errorf("stdout does not explain the version bump:\n%s", f.errOut.String())
+	}
 }
 
-func TestInitQuestionOptionCombinationsAreRejected(t *testing.T) {
+func TestQuestionFileExtensionIsYAMLOnly(t *testing.T) {
+	for _, path := range []string{"questions.yml", "questions.YAML"} {
+		if err := validateQuestionFileExtension("--questions-out", path); err != nil {
+			t.Errorf("%s was rejected: %v", path, err)
+		}
+	}
+	for _, path := range []string{"questions.csv", "questions.toml", "questions"} {
+		err := validateQuestionFileExtension("--questions-out", path)
+		if err == nil {
+			t.Errorf("%s was accepted", path)
+			continue
+		}
+		if exit := asExit(err); exit.Code != ExitConfig || exit.Reason != "usage" {
+			t.Errorf("%s: error = %d / %s, want 2 / usage", path, exit.Code, exit.Reason)
+		}
+	}
+}
+
+func TestInitRejectsQuestionPathCollisions(t *testing.T) {
 	cases := []struct {
-		name string
-		opts initOptions
+		name       string
+		opts       func(*initFixture) initOptions
+		configPath func(*initFixture) string
 	}{
-		{"skip and file", initOptions{noQuestions: true, questionsFile: "q.yml"}},
-		{"out and file", initOptions{questionsFile: "q.yml", questionsOut: "other.yml"}},
-		{"file and force-questions", initOptions{questionsFile: "q.yml", forceQuestions: true}},
-		{"file and skip-db", initOptions{questionsFile: "q.yml", skipDB: true}},
-		{"non-interactive out", initOptions{nonInteractive: true, questionsOut: "other.yml"}},
+		{
+			name: "config",
+			opts: func(f *initFixture) initOptions {
+				return initOptions{questionsOut: f.configPath, forceQuestions: true}
+			},
+			configPath: func(f *initFixture) string { return f.configPath },
+		},
+		{
+			name: "database",
+			opts: func(f *initFixture) initOptions {
+				return initOptions{questionsOut: f.dbPath, forceQuestions: true}
+			},
+			configPath: func(f *initFixture) string { return f.configPath },
+		},
+		{
+			// --config questions.yml makes the default generated path the config path.
+			name: "config named questions.yml",
+			opts: func(f *initFixture) initOptions {
+				return initOptions{out: f.questionsPath, forceQuestions: true}
+			},
+			configPath: func(f *initFixture) string { return f.questionsPath },
+		},
 	}
 	for _, one := range cases {
 		t.Run(one.name, func(t *testing.T) {
 			f := newInitFixture(t)
-			err := f.app.runInitMode(f.app.initCommand(), one.opts, false)
+			f.input = strings.Join([]string{
+				"example-wiki", "wiki.example.org", "Example Wiki", "ja-JP",
+				"Example Wiki,Example", "reference.example", f.dbPath,
+				"What is the main topic covered by Example Wiki?", "definition", "",
+			}, "\n") + "\n"
+			err := f.runInteractive(one.opts(f))
+			if err == nil {
+				t.Fatal("a question path collision was accepted")
+			}
+			if exit := asExit(err); exit.Code != ExitConfig || exit.Reason != "question_file_conflict" {
+				t.Fatalf("error = %d / %s (%v), want 2 / question_file_conflict", exit.Code, exit.Reason, err)
+			}
+			if _, err := os.Stat(one.configPath(f)); !os.IsNotExist(err) {
+				t.Errorf("the configuration was written despite the collision: %v", err)
+			}
+		})
+	}
+}
+
+func TestInitBumpsSetVersionAndWarnsWhenQuestionsAreRemoved(t *testing.T) {
+	f := newInitFixture(t)
+	f.input = strings.Join([]string{
+		"example-wiki", "wiki.example.org", "Example Wiki", "ja-JP",
+		"Example Wiki,Example", "reference.example", f.dbPath,
+		"What is the main topic covered by Example Wiki?", "definition",
+		"What kinds of articles does Example Wiki cover?", "list", "",
+	}, "\n") + "\n"
+	if err := f.runInteractive(initOptions{}); err != nil {
+		t.Fatalf("first init: %v\n%s", err, f.errOut.String())
+	}
+
+	// Replacing two questions with one new question changes the set identity and
+	// leaves Q02 active in the database.
+	f.input = strings.Join([]string{
+		"", "", "", "", "", "", "",
+		"A different first question?", "definition", "",
+	}, "\n") + "\n"
+	if err := f.runInteractive(initOptions{force: true, forceQuestions: true}); err != nil {
+		t.Fatalf("second init: %v\n%s", err, f.errOut.String())
+	}
+	set, err := question.LoadYAML(f.questionsPath)
+	if err != nil {
+		t.Fatalf("load replaced set: %v", err)
+	}
+	if len(set.Questions) != 1 {
+		t.Errorf("replaced set questions = %d, want 1", len(set.Questions))
+	}
+	if set.SetVersion != "1.0.1" {
+		t.Errorf("replaced set_version = %q, want 1.0.1", set.SetVersion)
+	}
+	for _, want := range []string{"set_version 1.0.0 -> 1.0.1", "Q02", "stay active"} {
+		if !strings.Contains(f.errOut.String(), want) {
+			t.Errorf("stderr does not contain %q:\n%s", want, f.errOut.String())
+		}
+	}
+	if got := f.count("SELECT COUNT(*) FROM questions"); got != 2 {
+		t.Errorf("stored questions = %d, want 2 (init upserts and does not delete Q02)", got)
+	}
+}
+
+func TestInitJSONReportsQuestionSetProvenance(t *testing.T) {
+	f := newInitFixture(t)
+	f.app.JSON = true
+	f.input = strings.Join([]string{
+		"example-wiki", "wiki.example.org", "Example Wiki", "ja-JP",
+		"Example Wiki,Example", "reference.example", f.dbPath,
+		"What is the main topic covered by Example Wiki?", "definition", "",
+	}, "\n") + "\n"
+	if err := f.runInteractive(initOptions{}); err != nil {
+		t.Fatalf("interactive init: %v\n%s", err, f.errOut.String())
+	}
+	var payload map[string]any
+	if err := json.Unmarshal(f.out.Bytes(), &payload); err != nil {
+		t.Fatalf("decode JSON: %v\n%s", err, f.out.String())
+	}
+	if got := payload["questions_inserted"]; got != float64(1) {
+		t.Errorf("questions_inserted = %v, want 1", got)
+	}
+	if got := payload["set_version"]; got != "1.0.0" {
+		t.Errorf("set_version = %v, want 1.0.0", got)
+	}
+	if got, ok := payload["questions_sha256"].(string); !ok || len(got) != 64 {
+		t.Errorf("questions_sha256 = %v, want a 64 character hash", payload["questions_sha256"])
+	}
+	if got := payload["brand_terms_status"]; got != "proposed" {
+		t.Errorf("brand_terms_status = %v, want proposed", got)
+	}
+	if got := payload["question_set_status"]; got != "inserted" {
+		t.Errorf("question_set_status = %v, want inserted", got)
+	}
+	if got := payload["questions_file"]; got != f.questionsPath {
+		t.Errorf("questions_file = %v, want %q", got, f.questionsPath)
+	}
+}
+
+func TestInitQuestionsFileWarnsOnProjectIdentityMismatch(t *testing.T) {
+	f := newInitFixture(t)
+	set := `set_version: "1.0.0"
+site_id: other-project
+own_domain: other.example
+market: en-US
+language: en
+brand_terms:
+  - Other
+questions:
+  - { id: Q01, text: "What is Other?", category: definition }
+stages:
+  smoke:
+    runs_per_question: 1
+    question_ids: [Q01]
+`
+	path := filepath.Join(f.dir, "other.yml")
+	if err := os.WriteFile(path, []byte(set), 0o644); err != nil {
+		t.Fatalf("write set: %v", err)
+	}
+	code, _, stderr := f.runCLI("init", "--non-interactive",
+		"--site-id", "demo", "--own-domain", "example.shop", "--db-path", f.dbPath,
+		"--questions-file", path)
+	if code != ExitOK {
+		t.Fatalf("init = %d: %s", code, stderr)
+	}
+	for _, want := range []string{"site_id differs", "own_domain differs", "market differs", "language differs"} {
+		if !strings.Contains(stderr, want) {
+			t.Errorf("stderr does not warn about %q:\n%s", want, stderr)
+		}
+	}
+}
+
+func TestInitQuestionOptionCombinationsAreRejected(t *testing.T) {
+	cases := []struct {
+		name        string
+		opts        initOptions
+		interactive bool
+	}{
+		{"skip and file", initOptions{noQuestions: true, questionsFile: "q.yml"}, false},
+		{"out and file", initOptions{questionsFile: "q.yml", questionsOut: "other.yml"}, false},
+		{"file and force-questions", initOptions{questionsFile: "q.yml", forceQuestions: true}, false},
+		{"file and skip-db", initOptions{questionsFile: "q.yml", skipDB: true}, false},
+		{"non-interactive out", initOptions{nonInteractive: true, questionsOut: "other.yml"}, false},
+		{"non-interactive force-questions", initOptions{nonInteractive: true, forceQuestions: true}, false},
+		{"no-questions out", initOptions{noQuestions: true, questionsOut: "other.yml"}, false},
+		{"no-questions force-questions", initOptions{noQuestions: true, forceQuestions: true}, false},
+		{"set-version with file", initOptions{questionsFile: "q.yml", setVersionExplicit: true}, false},
+		{"file extension", initOptions{questionsFile: "questions.csv"}, false},
+	}
+	for _, one := range cases {
+		t.Run(one.name, func(t *testing.T) {
+			f := newInitFixture(t)
+			err := f.app.runInitMode(f.app.initCommand(), one.opts, one.interactive)
 			if err == nil {
 				t.Fatal("the combination was accepted")
 			}

@@ -18,14 +18,27 @@ All notable changes to this project are documented here. The format follows
   prompts show a fictional Wiki as `(e.g. ...)` and keep examples separate from
   defaults, then ask for question text/category, write `questions.yml`, validate
   it, and import it. New flags: `--questions-file`, `--questions-out`,
-  `--no-questions`, and `--force-questions`. A non-interactive init without
-  question data skips the set explicitly and never creates sample questions.
+  `--no-questions`, `--force-questions`, and `--set-version`. A non-interactive
+  init without question data skips the set explicitly and never creates sample
+  questions.
+- `init` rejects a generated question path that is the configuration or the
+  database, and only writes `.yml`/`.yaml`. Replacing a changed set bumps an
+  existing numeric `set_version` by one patch unless `--set-version` says
+  otherwise. If the new set omits questions already stored, init warns that they
+  stay active and `aicm run` still plans them. `--questions-file` warns when the
+  set's `site_id`, `own_domain`, `market` or `language` differs from the project.
+- `aicm init --json` reports `question_set_status`, `set_version`,
+  `questions_sha256`, and `brand_terms_status`.
 
 ### Changed
 
 - `aicm init --non-interactive` keeps its existing success behavior, but now
   reports the question-set outcome (`questions: ...`) and whether it was
   created, imported, or skipped. No sample questions are generated.
+- The category prompt shows `[definition]` as a default (not as an example), so
+  pressing Enter accepts a real default instead of saving an example. A
+  `--skip-db` init with typed questions now prints a working recovery command
+  that creates the database and imports the generated set.
 
 ## [0.3.1] - 2026-12-03
 

@@ -20,7 +20,7 @@ const (
 	exampleBrandTerms = "Example Wiki,Example"
 	exampleCompetitor = "reference.example"
 	exampleQuestion   = "What is the main topic covered by Example Wiki?"
-	exampleCategory   = "definition"
+	defaultCategory   = "definition"
 )
 
 // initPrompter reads one line per question and writes the prompt to stderr, so
@@ -56,7 +56,7 @@ func (p *initPrompter) ask(label, example, current string) (string, error) {
 // part of the question, so an unknown one must not reach the generated file.
 func (p *initPrompter) category(label string) (string, error) {
 	for {
-		value, err := p.ask(label, exampleCategory, exampleCategory)
+		value, err := p.ask(label, "", defaultCategory)
 		if err != nil {
 			return "", err
 		}

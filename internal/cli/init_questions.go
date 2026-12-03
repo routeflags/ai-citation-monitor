@@ -5,12 +5,16 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
+	"sort"
+	"strconv"
 	"strings"
 
 	"gopkg.in/yaml.v3"
 
 	"github.com/routeflags/ai-citation-monitor/internal/config"
 	"github.com/routeflags/ai-citation-monitor/internal/question"
+	"github.com/routeflags/ai-citation-monitor/internal/storage/sqlite"
 )
 
 // initQuestionPlan is what init has decided to do with the question set before
@@ -25,13 +29,15 @@ type initQuestionPlan struct {
 
 // initQuestionsResult is what the command reports about the question half.
 type initQuestionsResult struct {
-	Path          string
-	SetVersion    string
-	Count         int
-	Inserted      int
-	Updated       int
-	SetStatus     string
-	SkippedReason string
+	Path             string
+	SetVersion       string
+	SHA256           string
+	BrandTermsStatus string
+	Count            int
+	Inserted         int
+	Updated          int
+	SetStatus        string
+	SkippedReason    string
 }
 
 // Imported reports whether rows were written by this invocation.
@@ -65,7 +71,7 @@ func (r initQuestionsResult) describe() string {
 // interactively, and refuses to overwrite an existing generated file unless
 // --force-questions is set. Everything that can be rejected is rejected before
 // the configuration is written.
-func (a *App) prepareInitQuestions(opts initOptions, cfg *config.Config, interactive bool, entered []question.Question) (*initQuestionPlan, error) {
+func (a *App) prepareInitQuestions(opts initOptions, cfg *config.Config, configPath string, interactive bool, entered []question.Question) (*initQuestionPlan, error) {
 	switch {
 	case opts.noQuestions:
 		return &initQuestionPlan{source: "skipped", skipReason: "--no-questions"}, nil
@@ -82,13 +88,28 @@ func (a *App) prepareInitQuestions(opts initOptions, cfg *config.Config, interac
 
 	path := opts.questionsOut
 	if path == "" {
-		path = filepath.Join(filepath.Dir(a.initConfigPath(opts)), "questions.yml")
+		path = filepath.Join(filepath.Dir(configPath), "questions.yml")
 	}
-	if _, err := os.Stat(path); err == nil && !opts.forceQuestions {
+	if err := rejectQuestionPathCollision(path, configPath, cfg.DB); err != nil {
+		return nil, err
+	}
+	if err := validateQuestionFileExtension("--questions-out", path); err != nil {
+		return nil, err
+	}
+	exists := false
+	if _, err := os.Stat(path); err == nil {
+		exists = true
+	}
+	if exists && !opts.forceQuestions {
 		return nil, failf(ExitConfig, "question_file_exists",
 			"%s already exists; pass --force-questions to overwrite it, --questions-out to write elsewhere, or --no-questions to leave it untouched", path)
 	}
-	set := buildInitQuestionSet(cfg, entered)
+	set := buildInitQuestionSet(cfg, entered, initSetVersion(opts))
+	if exists && opts.forceQuestions {
+		if err := a.carryInitSetVersion(path, set, opts); err != nil {
+			return nil, err
+		}
+	}
 	problems, warnings := set.Validate(true)
 	for _, warning := range warnings {
 		fmt.Fprintf(a.Err, "warning: %s\n", warning)
@@ -101,6 +122,117 @@ func (a *App) prepareInitQuestions(opts initOptions, cfg *config.Config, interac
 			"the questions entered cannot form a question set (%d problems); nothing was written", len(problems))
 	}
 	return &initQuestionPlan{path: path, set: set, source: "generated"}, nil
+}
+
+// rejectQuestionPathCollision refuses a generated set path that is the config or
+// the database. Writing the YAML there would replace the file the command just
+// wrote (or the SQLite database), and --force-questions must not grant either of
+// those overwrites.
+func rejectQuestionPathCollision(questionsPath, configPath, dbPath string) error {
+	for _, other := range []struct {
+		name string
+		path string
+	}{
+		{"configuration", configPath},
+		{"database", dbPath},
+	} {
+		if other.path == "" {
+			continue
+		}
+		if sameFilePath(questionsPath, other.path) {
+			return failf(ExitConfig, "question_file_conflict",
+				"%s is the %s; choose another --questions-out path", questionsPath, other.name)
+		}
+	}
+	return nil
+}
+
+// sameFilePath compares two paths as the filesystem would. Both forms are tried:
+// cleaned absolute paths catch a target that does not exist yet, and os.SameFile
+// catches case folding, symlinks and hard links when it does.
+func sameFilePath(a, b string) bool {
+	absA, errA := filepath.Abs(a)
+	absB, errB := filepath.Abs(b)
+	if errA == nil && errB == nil && filepath.Clean(absA) == filepath.Clean(absB) {
+		return true
+	}
+	infoA, errA := os.Stat(a)
+	infoB, errB := os.Stat(b)
+	return errA == nil && errB == nil && os.SameFile(infoA, infoB)
+}
+
+// initSetVersion is the version a generated set starts from.
+func initSetVersion(opts initOptions) string {
+	if version := strings.TrimSpace(opts.setVersion); version != "" {
+		return version
+	}
+	return "1.0.0"
+}
+
+// carryInitSetVersion decides the version of a forced replacement. Reusing
+// 1.0.0 for a different question set would make two measurements claim one
+// identity. The existing version is kept when the content is identical, a
+// numeric X.Y.Z is bumped by one patch when the content changed, and an
+// unparseable version needs an explicit --set-version.
+func (a *App) carryInitSetVersion(path string, set *question.Set, opts initOptions) error {
+	if opts.setVersionExplicit {
+		return nil
+	}
+	existing, err := question.LoadYAML(path)
+	if err != nil {
+		// --force-questions may replace a file that is not a question set. There is
+		// no identity to preserve, so the new set starts from its own version.
+		return nil
+	}
+	if sameQuestionSet(existing, set) {
+		set.SetVersion = existing.SetVersion
+		return nil
+	}
+	bumped, ok := bumpPatchVersion(existing.SetVersion)
+	if !ok {
+		return failf(ExitConfig, "set_version_required",
+			"the existing set_version %q is not X.Y.Z; pass --set-version to replace a changed set", existing.SetVersion)
+	}
+	fmt.Fprintf(a.Err, "note: set_version %s -> %s because the question set changed\n", existing.SetVersion, bumped)
+	set.SetVersion = bumped
+	return nil
+}
+
+// sameQuestionSet compares everything that identifies a set except its version,
+// hash and source path. The same content keeps its version; any other change
+// (header fields, questions, stages) needs a new one.
+func sameQuestionSet(a, b *question.Set) bool {
+	left, right := *a, *b
+	left.SetVersion, right.SetVersion = "", ""
+	left.SHA256, right.SHA256 = "", ""
+	left.Path, right.Path = "", ""
+	return reflect.DeepEqual(left, right)
+}
+
+// bumpPatchVersion increments the patch part of a numeric X.Y.Z version.
+func bumpPatchVersion(version string) (string, bool) {
+	parts := strings.Split(strings.TrimSpace(version), ".")
+	if len(parts) != 3 {
+		return "", false
+	}
+	numbers := make([]int, 3)
+	for index, part := range parts {
+		if part == "" {
+			return "", false
+		}
+		for _, char := range part {
+			if char < '0' || char > '9' {
+				return "", false
+			}
+		}
+		number, err := strconv.Atoi(part)
+		if err != nil {
+			return "", false
+		}
+		numbers[index] = number
+	}
+	numbers[2]++
+	return fmt.Sprintf("%d.%d.%d", numbers[0], numbers[1], numbers[2]), true
 }
 
 // loadInitQuestionFile loads the set named by --questions-file. YAML is the
@@ -128,18 +260,38 @@ func (a *App) loadInitQuestionFile(path string, cfg *config.Config) (*initQuesti
 		return nil, failf(ExitGeneral, "question_set_invalid",
 			"the question set is not usable (%d problems); nothing was written", len(problems))
 	}
-	if set.OwnDomain != "" && cfg.OwnDomain != "" && set.OwnDomain != cfg.OwnDomain {
-		fmt.Fprintf(a.Err, "warning: own_domain differs: question set %q, config %q (the config decides)\n",
-			set.OwnDomain, cfg.OwnDomain)
-	}
+	a.warnQuestionSetMismatch(set, cfg)
 	return &initQuestionPlan{path: path, set: set, source: "imported"}, nil
+}
+
+// warnQuestionSetMismatch names the measurement fields where the imported file
+// and the project disagree. The configuration decides how the measurement is
+// aggregated, so these are warnings, but a silent difference would make the set
+// look like it belongs to another project.
+func (a *App) warnQuestionSetMismatch(set *question.Set, cfg *config.Config) {
+	for _, field := range []struct {
+		name     string
+		fromSet  string
+		fromConf string
+	}{
+		{"site_id", set.SiteID, cfg.SiteID},
+		{"own_domain", set.OwnDomain, cfg.OwnDomain},
+		{"market", set.Market, cfg.Market},
+		{"language", set.Language, cfg.Language},
+	} {
+		if field.fromSet == "" || field.fromConf == "" || field.fromSet == field.fromConf {
+			continue
+		}
+		fmt.Fprintf(a.Err, "warning: %s differs: question set %q, config %q (the config decides)\n",
+			field.name, field.fromSet, field.fromConf)
+	}
 }
 
 // buildInitQuestionSet turns the confirmed answers into the YAML contract. The
 // project fields come from the configuration init just validated, so the file
 // and the project row cannot disagree. smoke and initial both contain every
 // question, which is the nesting `questions import --strict` requires.
-func buildInitQuestionSet(cfg *config.Config, entered []question.Question) *question.Set {
+func buildInitQuestionSet(cfg *config.Config, entered []question.Question, setVersion string) *question.Set {
 	subdomains := cfg.HasSubdomains()
 	questions := make([]question.Question, len(entered))
 	ids := make([]string, len(entered))
@@ -153,7 +305,7 @@ func buildInitQuestionSet(cfg *config.Config, entered []question.Question) *ques
 	}
 	stageIDs := func() []string { return append([]string(nil), ids...) }
 	return &question.Set{
-		SetVersion:       "1.0.0",
+		SetVersion:       setVersion,
 		SiteID:           cfg.SiteID,
 		OwnDomain:        cfg.OwnDomain,
 		Subdomains:       &subdomains,
@@ -197,6 +349,9 @@ func (a *App) commitInitQuestions(ctx context.Context, cfg *config.Config, plan 
 		}
 	}
 
+	result.SHA256 = set.SHA256
+	result.BrandTermsStatus = set.BrandTermsStatus
+
 	if !hasDB || projectID == 0 {
 		result.SkippedReason = "written but not imported (--skip-db)"
 		return result, nil
@@ -207,6 +362,11 @@ func (a *App) commitInitQuestions(ctx context.Context, cfg *config.Config, plan 
 		return result, err
 	}
 	defer db.Close()
+	stored, err := db.Questions(ctx, projectID)
+	if err != nil {
+		return result, failf(ExitConfig, "db_unavailable", "%v", err)
+	}
+	a.warnQuestionsLeftActive(stored, set)
 	inserted, updated, err := applyQuestions(ctx, db, projectID, set.Questions)
 	if err != nil {
 		return result, err
@@ -226,6 +386,28 @@ func (a *App) commitInitQuestions(ctx context.Context, cfg *config.Config, plan 
 	result.Updated = updated
 	result.SetStatus = status
 	return result, nil
+}
+
+// warnQuestionsLeftActive says when the new set is smaller than what the
+// database already holds. Imports are upserts, so a question removed from the
+// YAML stays active and `aicm run` would still plan it.
+func (a *App) warnQuestionsLeftActive(stored []sqlite.Question, set *question.Set) {
+	inSet := map[string]bool{}
+	for _, item := range set.Questions {
+		inSet[item.Key] = true
+	}
+	left := make([]string, 0, len(stored))
+	for _, item := range stored {
+		if !inSet[item.Key] {
+			left = append(left, item.Key)
+		}
+	}
+	if len(left) == 0 {
+		return
+	}
+	sort.Strings(left)
+	fmt.Fprintf(a.Err, "warning: %d stored question(s) are not in this set and stay active: %s (aicm run will still plan them)\n",
+		len(left), strings.Join(left, ", "))
 }
 
 // marshalInitQuestionSet renders the generated set with a short header. The

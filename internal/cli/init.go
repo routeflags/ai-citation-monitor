@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -43,6 +44,10 @@ type initOptions struct {
 	questionsOut   string
 	noQuestions    bool
 	forceQuestions bool
+	setVersion     string
+	// setVersionExplicit is true when the operator passed --set-version. Without
+	// it, replacing a changed set bumps the existing version instead of reusing it.
+	setVersionExplicit bool
 }
 
 func (a *App) initCommand() *cobra.Command {
@@ -62,7 +67,8 @@ question text is generated.
 import an existing YAML question set, or --no-questions to skip the question
 set explicitly. Without either, init writes the configuration and the project
 row, skips questions, and says so. Existing config and question files are kept
-unless --force / --force-questions says otherwise.
+unless --force / --force-questions says otherwise. Replacing a changed set bumps
+an existing X.Y.Z set_version (or use --set-version explicitly).
 
 Credentials are never written: the configuration stores the NAME of the
 environment variable that carries the key (for example OPENAI_API_KEY).`,
@@ -89,6 +95,7 @@ environment variable that carries the key (for example OPENAI_API_KEY).`,
 	flags.StringVar(&opts.questionsOut, "questions-out", "", "where init writes interactively entered questions (default: questions.yml beside the config)")
 	flags.BoolVar(&opts.noQuestions, "no-questions", false, "do not create or import a question set")
 	flags.BoolVar(&opts.forceQuestions, "force-questions", false, "overwrite an existing file at the generated questions path")
+	flags.StringVar(&opts.setVersion, "set-version", "1.0.0", "set_version for the generated set (default 1.0.0; a changed replacement bumps the existing X.Y.Z)")
 	return cmd
 }
 
@@ -101,6 +108,9 @@ func (a *App) runInit(cmd *cobra.Command, opts initOptions) error {
 // the interactive flow without a pseudo-terminal. The command calls it with
 // "stdin is a terminal and --non-interactive is absent".
 func (a *App) runInitMode(cmd *cobra.Command, opts initOptions, interactive bool) error {
+	if cmd.Flags().Changed("set-version") {
+		opts.setVersionExplicit = true
+	}
 	ctx := cmd.Context()
 	if ctx == nil {
 		// A command built directly (not through Execute) has no context. init is
@@ -146,12 +156,9 @@ func (a *App) runInitMode(cmd *cobra.Command, opts initOptions, interactive bool
 
 	// Validate (and, for a generated set, refuse to overwrite) before writing the
 	// configuration, so a question-file problem does not leave a half-finished init.
-	plan, err := a.prepareInitQuestions(opts, cfg, interactive, entered)
+	plan, err := a.prepareInitQuestions(opts, cfg, path, interactive, entered)
 	if err != nil {
 		return err
-	}
-	if plan.set != nil {
-		cfg.QuestionSet = plan.path
 	}
 
 	if err := config.Save(path, cfg); err != nil {
@@ -169,15 +176,18 @@ func (a *App) runInitMode(cmd *cobra.Command, opts initOptions, interactive bool
 
 	if a.JSON {
 		return a.PrintJSON(map[string]any{
-			"config":             path,
-			"db":                 createdDB,
-			"site_id":            cfg.SiteID,
-			"own_domain":         cfg.OwnDomain,
-			"questions_file":     questions.Path,
-			"questions_inserted": questions.Inserted,
-			"questions_updated":  questions.Updated,
-			"question_set":       questions.SetStatus,
-			"questions_skipped":  questions.SkippedReason,
+			"config":              path,
+			"db":                  createdDB,
+			"site_id":             cfg.SiteID,
+			"own_domain":          cfg.OwnDomain,
+			"questions_file":      questions.Path,
+			"questions_inserted":  questions.Inserted,
+			"questions_updated":   questions.Updated,
+			"question_set_status": questions.SetStatus,
+			"questions_sha256":    questions.SHA256,
+			"set_version":         questions.SetVersion,
+			"brand_terms_status":  questions.BrandTermsStatus,
+			"questions_skipped":   questions.SkippedReason,
 		})
 	}
 	a.printInitNextSteps(cfg, path, createdDB, questions)
@@ -187,6 +197,26 @@ func (a *App) runInitMode(cmd *cobra.Command, opts initOptions, interactive bool
 // validateInitOptions rejects flag combinations that would make init ambiguous.
 // A skipped question set is a choice, never a fallback that writes a sample.
 func validateInitOptions(opts initOptions, interactive bool) error {
+	if err := validateQuestionChoice(opts); err != nil {
+		return err
+	}
+	if err := validateQuestionMode(opts, interactive); err != nil {
+		return err
+	}
+	if opts.questionsFile == "" {
+		return nil
+	}
+	if err := validateQuestionFileExtension("--questions-file", opts.questionsFile); err != nil {
+		return err
+	}
+	if _, err := os.Stat(opts.questionsFile); err != nil {
+		return failf(ExitConfig, "question_set_unreadable", "cannot read %s: %v", opts.questionsFile, err)
+	}
+	return nil
+}
+
+// validateQuestionChoice rejects conflicting ways of choosing the question set.
+func validateQuestionChoice(opts initOptions) error {
 	if opts.noQuestions && opts.questionsFile != "" {
 		return failf(ExitConfig, "usage", "--no-questions and --questions-file cannot be used together")
 	}
@@ -199,10 +229,38 @@ func validateInitOptions(opts initOptions, interactive bool) error {
 	if opts.questionsFile != "" && opts.skipDB {
 		return failf(ExitConfig, "usage", "--skip-db cannot import --questions-file; import it later with `aicm questions import`")
 	}
+	return nil
+}
+
+// validateQuestionMode rejects options that cannot act in the selected mode.
+func validateQuestionMode(opts initOptions, interactive bool) error {
+	if opts.noQuestions && opts.questionsOut != "" {
+		return failf(ExitConfig, "usage", "--questions-out needs questions; it cannot be combined with --no-questions")
+	}
+	if opts.noQuestions && opts.forceQuestions {
+		return failf(ExitConfig, "usage", "--force-questions needs questions; it cannot be combined with --no-questions")
+	}
+	if opts.forceQuestions && !interactive {
+		return failf(ExitConfig, "usage", "--force-questions needs interactive questions; use --questions-file without it")
+	}
+	if opts.setVersionExplicit && (opts.noQuestions || opts.questionsFile != "" || !interactive) {
+		return failf(ExitConfig, "usage", "--set-version is for the interactively generated set")
+	}
 	if opts.questionsOut != "" && !interactive {
 		return failf(ExitConfig, "usage", "--questions-out needs interactive questions; use --questions-file or --no-questions without a terminal")
 	}
 	return nil
+}
+
+// validateQuestionFileExtension keeps the generated set YAML: a .csv target would
+// be written as YAML and then dispatched to the CSV parser by `questions import`.
+func validateQuestionFileExtension(flag, path string) error {
+	switch strings.ToLower(filepath.Ext(path)) {
+	case ".yml", ".yaml":
+		return nil
+	default:
+		return failf(ExitConfig, "usage", "%s: %s needs a .yml or .yaml file", path, flag)
+	}
 }
 
 // initConfigPath resolves the file `init` writes: --out wins, then the --config
@@ -281,15 +339,34 @@ func (a *App) printInitNextSteps(cfg *config.Config, path, createdDB string, que
 		fmt.Fprintf(a.Out, "db:     %s\n", createdDB)
 	}
 	fmt.Fprintf(a.Out, "questions: %s\n", questions.describe())
-	fmt.Fprintf(a.Out, "\nnext steps:\n")
-	if questions.Imported() {
-		fmt.Fprintf(a.Out, "  1. aicm questions list\n")
-	} else {
-		fmt.Fprintf(a.Out, "  1. aicm questions import --file questions.yml   (or questions.csv)\n")
+
+	steps := make([]string, 0, 4)
+	switch {
+	case createdDB == "":
+		// --skip-db: the next command must create the database before anything can
+		// be imported or measured. Name the generated file when there is one.
+		initCmd := "aicm init --force --non-interactive"
+		if questions.Path != "" {
+			initCmd += " --questions-file " + questions.Path
+		}
+		steps = append(steps, initCmd+"   (create the database)")
+		if questions.Path == "" {
+			steps = append(steps, "aicm questions import --file questions.yml   (or questions.csv)")
+		}
+	case questions.Imported():
+		steps = append(steps, "aicm questions list")
+	default:
+		steps = append(steps, "aicm questions import --file "+nonEmpty(questions.Path, "questions.yml")+"   (or questions.csv)")
 	}
-	fmt.Fprintf(a.Out, "  2. export %s=...   (never put the key in the config)\n", cfg.Providers.OpenAI.APIKeyEnv)
-	fmt.Fprintf(a.Out, "  3. aicm run --provider openai --model YOUR_SUPPORTED_MODEL --repeat 1 --dry-run\n")
-	fmt.Fprintf(a.Out, "  4. aicm report --period 30d\n")
+	steps = append(steps,
+		fmt.Sprintf("export %s=...   (never put the key in the config)", cfg.Providers.OpenAI.APIKeyEnv),
+		"aicm run --provider openai --model YOUR_SUPPORTED_MODEL --repeat 1 --dry-run",
+		"aicm report --period 30d",
+	)
+	fmt.Fprintf(a.Out, "\nnext steps:\n")
+	for index, step := range steps {
+		fmt.Fprintf(a.Out, "  %d. %s\n", index+1, step)
+	}
 }
 
 // isTerminal reports whether stream is a terminal. Asking about stdin (may we

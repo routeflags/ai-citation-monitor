@@ -107,7 +107,7 @@ aicm init --non-interactive \
 # aicm questions import --file examples/questions.yml
 ```
 
-`init` は既存の `aicm.toml` を `--force` なしで上書きせず、生成済みの `questions.yml` も `--force-questions` なしでは上書きしません。生成先を変えるには `--questions-out FILE` を使います。
+`init` は既存の `aicm.toml` を `--force` なしで上書きせず、生成済みの `questions.yml` も `--force-questions` なしでは上書きしません。生成先を変えるには `--questions-out FILE` を使います。拡張子は `.yml` / `.yaml` のみで、設定ファイルや DB と同じパスは指定できません。内容の変わったセットを置き換えると、数値の `set_version` は 1 つ上がります（`1.0.0` → `1.0.1`）。明示するには `--set-version` を使います。
 
 サンプル質問ファイルの `site_id` は `example-shop` です。実際の計測では、ドメイン・ブランド名・質問文を自社用に変更してください。期間比較の際は質問セットのバージョンを管理します。
 
@@ -139,7 +139,7 @@ stages:
     question_ids: [Q01, Q02]
 ```
 
-`aicm init` は確認した入力からこの形のセットを書き出します。`set_version: 1.0.0`、`smoke`（質問ごとに 1 run）と `initial`（3 runs）の 2 ステージで、どちらにも入力した全質問が入ります。
+`aicm init` は確認した入力からこの形のセットを書き出します。`set_version: 1.0.0`、`smoke`（質問ごとに 1 run）と `initial`（3 runs）の 2 ステージで、どちらにも入力した全質問が入ります。後からセットを置き換えても質問行は upsert されるだけで、新しいセットに無い既存質問は有効なまま残ります。その場合は警告が出て、`aicm run` はその質問も計画します。
 
 `aicm questions import --file questions.yml --check` は検算だけを行い、何も書きません。見るのはステージの入れ子（`smoke` ⊆ `initial`、`regular` があればさらにその下）、`runs_per_question`（1〜5）、ステージごとの往復回数です。`--check` を外すと保存され、`aicm questions list` で中身を確認できます。
 

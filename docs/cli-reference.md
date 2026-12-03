@@ -56,7 +56,8 @@ With `--json`, a failure is `{"error":{"code":2,"reason":"config_incomplete","me
 Reasons are stable strings: `config_incomplete`, `config_invalid`, `auth_missing`,
 `model_missing`, `questions_missing`,
 `api_failure`, `partial_failure`, `evidence_inconsistent`, `question_set_invalid`,
-`question_file_exists`, `period_invalid`, `usage`.
+`question_file_exists`, `question_file_conflict`, `question_write_failed`,
+`set_version_required`, `period_invalid`, `usage`.
 
 ## init
 
@@ -66,7 +67,7 @@ aicm init [--non-interactive] [--site-id ID] [--site-name NAME] [--own-domain HO
           [--brand-terms A,B] [--competitors D1,D2]
           [--db-path PATH] [--report-dir DIR] [--out FILE] [--force] [--skip-db]
           [--questions-file FILE | --no-questions]
-          [--questions-out FILE] [--force-questions]
+          [--questions-out FILE] [--force-questions] [--set-version VERSION]
 ```
 
 Writes the configuration and creates the project row. In a terminal it also
@@ -91,38 +92,56 @@ database path [measurements/aicm.db]:
 ```
 
 `(e.g. ...)` is an illustration, not a default. Pressing Enter keeps the value in
-`[...]`; the example is saved only when it is typed. After the site fields, init
-asks for the first questions (text and category; Enter on the text finishes). It
-writes `questions.yml` (default: beside the configuration; `--questions-out FILE`
-changes it), validates it with strict stage nesting, imports it, and records the
-question-set provenance. The generated set uses the confirmed project fields,
-`set_version: 1.0.0`, a `smoke` stage (1 run per question), an `initial` stage
-(3 runs per question), and `brand_terms_status: proposed` (init cannot know
-whether the term list is final). `aicm questions list` and a dry-run with a chosen
-provider/model (`aicm run --provider P --model M --dry-run`) work immediately
-after init. Init never calls a provider, needs no key, and does not generate
-question text.
+`[...]`; the example is saved only when it is typed. The category prompt shows
+its default (`[definition]`) and re-asks when the value is not in the category
+vocabulary. After the site fields, init asks for the first questions (text and
+category; Enter on the text finishes). It writes `questions.yml` (default:
+beside the configuration; `--questions-out FILE` changes it), validates it with
+strict stage nesting, imports it, and records the question-set provenance. The
+generated set uses the confirmed project fields, `set_version: 1.0.0`
+(`--set-version VERSION` overrides it), a `smoke` stage (1 run per question), an
+`initial` stage (3 runs per question), and `brand_terms_status: proposed` (init
+cannot know whether the term list is final). `aicm questions list` and a dry-run
+with a chosen provider/model (`aicm run --provider P --model M --dry-run`) work
+immediately after init. Init never calls a provider, needs no key, and does not
+generate question text.
 
 `--no-questions` skips the prompts and creates no question file. A generated
 `questions.yml` is never overwritten without `--force-questions`; an existing
-configuration needs `--force`. Both checks run before anything is written.
-`--questions-out` and `--force-questions` apply only to the generated set;
-combining either with `--questions-file` (or combining `--no-questions` with
-`--questions-file`) is a usage error. `init` upserts question rows like
-`questions import`; replacing the YAML file does not delete questions already
-stored.
+configuration needs `--force`. The generated path must end in `.yml`/`.yaml`,
+and it is rejected when it is the configuration file or the database
+(`question_file_conflict`), so `--force-questions` can never replace either of
+them. These checks run before the configuration is written. `--questions-out`
+and `--force-questions` apply only to the generated set; combining either with
+`--questions-file` (or combining `--no-questions` with `--questions-file`,
+`--questions-out`, `--force-questions`, or `--set-version`) is a usage error.
+`--force-questions` also needs an interactive question flow; `--questions-file`
+is the non-interactive path.
+
+When `--force-questions` replaces a set whose content changed, init keeps an
+identical set's version and bumps an existing numeric `X.Y.Z` by one patch
+(`1.0.0` -> `1.0.1`). `--set-version` sets the value explicitly; an unparseable
+existing version needs it. `init` upserts question rows like `questions import`;
+replacing the YAML file does not delete questions already stored, and it warns
+when stored questions are absent from the new set. Those questions stay active
+and `aicm run` still plans them.
 
 With `--non-interactive`, question data is explicit: pass `--questions-file
 questions.yml` to import an existing YAML set (CSV stays the separate `aicm
 questions import` workflow), or `--no-questions` to skip. Without either, init
 writes the configuration and project row, skips questions, and prints
 `questions: not created (...)`; it never invents sample questions. Existing
-automation that omits both keeps working.
+automation that omits both keeps working. A file whose `site_id`, `own_domain`,
+`market` or `language` differs from the project produces a warning; the
+configuration decides the measurement.
 
 `--skip-db` writes the configuration but creates no database. Interactive
 questions can still be written to `questions.yml`, but they are not imported.
-`--questions-file` cannot be combined with `--skip-db`; import it later with
-`aicm questions import`.
+The printed next step is the working recovery, for example `aicm init --force
+--non-interactive --questions-file questions.yml`; it creates the database and
+imports the set. `--questions-file` cannot be combined with `--skip-db` in the
+same invocation; import it later with `aicm questions import` after a database
+exists.
 
 To add questions later, edit `questions.yml` (raise `set_version` when a text
 changes) and run `aicm questions import --file questions.yml --strict`, or add
