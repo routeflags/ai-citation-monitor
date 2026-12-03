@@ -1,0 +1,83 @@
+name: Homebrew acceptance
+
+# Check the tap the way a user installs it: tap, trust, install, run, and the
+# formula's own test. The formula installs the published prebuilt archive, so
+# this also proves the archive a release left behind is still downloadable and
+# that its checksum in the tap is the one the release published.
+#
+# It does not run on a push: the tap changes on its own schedule (and for a
+# release), not with this repository's commits, and a pull request must not run
+# code from a third-party tap.
+
+on:
+  workflow_dispatch:
+  schedule:
+    # Weekly: catches tap drift (a broken formula, a vanished tag archive)
+    # without anyone asking for it.
+    - cron: "0 3 * * 1"
+
+permissions:
+  contents: read
+
+jobs:
+  install-from-tap:
+    runs-on: macos-latest
+    timeout-minutes: 20
+    env:
+      HOMEBREW_NO_AUTO_UPDATE: "1"
+      HOMEBREW_NO_INSTALL_CLEANUP: "1"
+      HOMEBREW_NO_ENV_HINTS: "1"
+    steps:
+      - name: Record the environment
+        run: |
+          {
+            echo "homebrew=$(brew --version | head -1)"
+            echo "macos=$(sw_vers -productVersion)"
+            echo "runner=$RUNNER_OS-$RUNNER_ARCH"
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Tap and trust the formula
+        run: |
+          brew tap routeflags/tap
+          brew trust --formula routeflags/tap/aicm
+
+      - name: Install from the tap (the prebuilt archive, no build)
+        run: |
+          start=$(date +%s)
+          brew install aicm
+          echo "install_seconds=$(( $(date +%s) - start ))" | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: The installed version matches the formula
+        run: |
+          expected=$(brew info --json=v2 routeflags/tap/aicm | jq -r '.formulae[0].versions.stable')
+          actual=$(aicm version | head -1 | awk '{print $2}')
+          echo "formula=$expected installed=$actual" | tee -a "$GITHUB_STEP_SUMMARY"
+          test "$expected" = "$actual"
+
+      - name: The binary came from the tap, not from PATH elsewhere
+        run: |
+          resolved=$(command -v aicm)
+          echo "aicm=$resolved" | tee -a "$GITHUB_STEP_SUMMARY"
+          case "$resolved" in
+            "$(brew --prefix)"/bin/aicm) ;;
+            *) echo "aicm was not resolved from the Homebrew prefix" >&2; exit 1 ;;
+          esac
+
+      - name: Run the formula test
+        run: brew test routeflags/tap/aicm
+
+      - name: Homebrew logs on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: homebrew-logs
+          path: ~/Library/Logs/Homebrew
+          if-no-files-found: warn
+
+      - name: Show what the tap pinned
+        if: always()
+        run: |
+          {
+            echo '### Formula as the tap published it'
+            brew info routeflags/tap/aicm | head -20
+          } | tee -a "$GITHUB_STEP_SUMMARY"

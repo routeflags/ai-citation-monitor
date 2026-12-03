@@ -100,3 +100,8 @@ See [docs/architecture.md](docs/architecture.md). Two rules keep it coherent:
 - `README.ja.md` is a translation and must be updated in the same commit.
 - `documents/` (decision record, plan, the original instruction) stays in
   Japanese.
+
+- `.github/workflows/homebrew-acceptance.yml` taps, trusts, installs and tests the
+  published Homebrew formula. It runs weekly and on demand (`gh workflow run
+  "Homebrew acceptance"`), never on a push: the tap changes independently of this
+  repository, and a pull request must not execute a third-party tap.
