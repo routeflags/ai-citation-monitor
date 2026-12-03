@@ -8,6 +8,12 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- Document the Homebrew install (`brew install routeflags/tap/aicm`), which
+  installs the published prebuilt archive from `routeflags/homebrew-tap`. No
+  apt/dnf, Scoop or container package yet.
+
+### Added
+
 - Add an AI-agent usage skill and link it from the README, covering safe setup,
   explicit authorization for live provider calls, evidence handling, and
   interpretation limits.

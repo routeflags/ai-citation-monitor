@@ -33,6 +33,22 @@ Traditional SEO analytics cannot directly tell you whether a particular AI answe
 `aicm` is one static binary — no C compiler, no runtime dependency — for macOS
 and Linux on amd64 and arm64, and for Windows on amd64.
 
+### Homebrew
+
+```bash
+brew install routeflags/tap/aicm
+```
+
+The formula lives in [routeflags/homebrew-tap](https://github.com/routeflags/homebrew-tap) and installs the published prebuilt archive for macOS (amd64, arm64) or Linux (amd64, arm64). It does not build from source and publishes no bottles. To install by the short name, tap first and trust the single formula (Homebrew 6 requires trust for a non-official tap):
+
+```bash
+brew tap routeflags/tap
+brew trust --formula routeflags/tap/aicm
+brew install aicm
+```
+
+Windows is not covered by the formula.
+
 ### Prebuilt binary
 
 Download the archive for your platform from the [latest release](https://github.com/routeflags/ai-citation-monitor/releases/latest), together with the `checksums.txt` published beside it:
@@ -78,7 +94,7 @@ make aicm     # ./aicm, stamped with the git version (`go build -o aicm ./cmd/ai
 make check    # gofmt, vet, build, test, race, lint, govulncheck — what CI runs
 ```
 
-There is no Homebrew, apt/dnf, Scoop or container package yet; pick one of the three ways above.
+There is no apt/dnf, Scoop or container package yet; pick one of the ways above.
 
 ## Demo
 

@@ -28,6 +28,22 @@ AI Citation Monitor は、**GEO（Generative Engine Optimization）**と**AEO（
 
 `aicm` は依存のない単体バイナリです（Cコンパイラ・ランタイム不要）。macOS と Linux の amd64/arm64、Windows の amd64 で動作します。
 
+### Homebrew
+
+```bash
+brew install routeflags/tap/aicm
+```
+
+Formula は [routeflags/homebrew-tap](https://github.com/routeflags/homebrew-tap) にあり、公開済みのビルド済みアーカイブ（macOS の amd64 / arm64 と Linux の amd64 / arm64）を入れるだけで、ソースビルドも bottle もありません。短い名前で入れる場合は、先に tap を追加してから Formula 単位で trust してください（Homebrew 6 では非公式 tap に trust が必要です）。
+
+```bash
+brew tap routeflags/tap
+brew trust --formula routeflags/tap/aicm
+brew install aicm
+```
+
+Windows は Formula の対象外です。
+
 ### ビルド済みバイナリ（推奨）
 
 [最新リリース](https://github.com/routeflags/ai-citation-monitor/releases/latest) から、お使いの環境のアーカイブと、並べて公開されている `checksums.txt` をダウンロードします。
@@ -73,7 +89,7 @@ make aicm     # ./aicm ができる（git のバージョンで刻印。`go buil
 make check    # gofmt・vet・build・test・race・lint・govulncheck（CI と同じ検査）
 ```
 
-Homebrew・apt/dnf・Scoop・コンテナイメージは用意していません。上の 3 つのいずれかを使ってください。
+apt/dnf・Scoop・コンテナイメージは用意していません。上のいずれかを使ってください。
 
 ## デモ
 
