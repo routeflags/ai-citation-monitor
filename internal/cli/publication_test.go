@@ -41,6 +41,9 @@ hosts = ["rival.example"]
 		t.Fatalf("report --json = %d: %s", code, stderr)
 	}
 	var document struct {
+		PublicationDestinations []struct {
+			ID string `json:"id"`
+		} `json:"publication_destinations"`
 		Groups []struct {
 			Destinations []struct {
 				ID   string `json:"id"`
@@ -54,6 +57,9 @@ hosts = ["rival.example"]
 	}
 	if err := json.Unmarshal([]byte(stdout), &document); err != nil {
 		t.Fatalf("report JSON: %v\n%s", err, stdout)
+	}
+	if len(document.PublicationDestinations) != 1 || document.PublicationDestinations[0].ID != "rival" {
+		t.Errorf("top-level publication_destinations = %+v, want the configured rival", document.PublicationDestinations)
 	}
 	if len(document.Groups) != 1 || len(document.Groups[0].Destinations) != 1 {
 		t.Fatalf("report JSON destinations = %+v", document.Groups)
@@ -99,6 +105,28 @@ hosts = ["blog.note.com"]
 	for _, want := range []string{"overlap", "note", "blog"} {
 		if !strings.Contains(stderr, want) {
 			t.Errorf("error is missing %q: %s", want, stderr)
+		}
+	}
+}
+
+func TestCompareAndTrendsRefuseInvalidPublicationDestinations(t *testing.T) {
+	for _, args := range [][]string{
+		{"compare", "--period", "all"},
+		{"trends", "--period", "all"},
+	} {
+		h := newHarness(t)
+		addPublicationDestinations(t, h, `
+[[publication_destinations]]
+id = "note"
+hosts = ["note.com"]
+
+[[publication_destinations]]
+id = "blog"
+hosts = ["blog.note.com"]
+`)
+		code, _, stderr := h.run(args...)
+		if code != ExitConfig || !strings.Contains(stderr, "overlap") {
+			t.Errorf("%v = %d: %s, want exit 2 with the overlap reason", args, code, stderr)
 		}
 	}
 }

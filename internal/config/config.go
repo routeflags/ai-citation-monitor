@@ -69,9 +69,9 @@ type Providers struct {
 // `x.com` and `twitter.com` under one destination is the explicit alias. The
 // same applies to shorteners such as `t.co`.
 type PublicationDestination struct {
-	ID    string   `toml:"id"`
-	Label string   `toml:"label"`
-	Hosts []string `toml:"hosts"`
+	ID    string   `toml:"id" json:"id"`
+	Label string   `toml:"label" json:"label"`
+	Hosts []string `toml:"hosts" json:"hosts"`
 }
 
 // Limits bounds concurrency, request rate and retries.
@@ -177,12 +177,17 @@ func Load(path string) (*Config, []string, error) {
 		return nil, nil, fmt.Errorf("read config %s: %w", path, err)
 	}
 
-	if _, err := toml.Decode(string(data), cfg); err != nil {
+	meta, err := toml.Decode(string(data), cfg)
+	if err != nil {
 		return nil, warnings, fmt.Errorf("parse config %s: %w", path, err)
 	}
 	cfg.Path = path
 	cfg.ApplyDefaults()
 	warnings = append(warnings, secretWarnings(cfg)...)
+	for _, key := range meta.Undecoded() {
+		warnings = append(warnings, fmt.Sprintf(
+			"unknown configuration key %s; ignored", key.String()))
+	}
 	return cfg, warnings, nil
 }
 
@@ -420,6 +425,11 @@ func publicationHostProblems(destination PublicationDestination) []string {
 	}
 	problems := []string{}
 	for _, host := range destination.Hosts {
+		if domain.CanonicalConfiguredDomain(host) == "" {
+			problems = append(problems, fmt.Sprintf(
+				"publication destination %q has an empty host; list a domain or host", destination.ID))
+			continue
+		}
 		if domain.IsPublicSuffix(host) {
 			problems = append(problems, fmt.Sprintf(
 				"publication destination %q host %q is a public suffix, so unrelated sites would be grouped into it; register a registrable domain or an explicit host instead",
@@ -537,10 +547,18 @@ func Save(path string, cfg *Config) error {
 	// An array of tables changes TOML's current table, so it has to come after
 	// every top-level scalar. A key written after this block would belong to the
 	// last destination, not to the configuration.
+	if len(cfg.PublicationDestinations) > 0 {
+		b.WriteString("\n# Keep top-level key = value lines above this block:\n")
+		b.WriteString("# a TOML array of tables changes the current table.\n")
+	}
 	for _, destination := range cfg.PublicationDestinations {
+		label := destination.Label
+		if label == "" {
+			label = destination.ID
+		}
 		b.WriteString("\n[[publication_destinations]]\n")
 		fmt.Fprintf(&b, "id = %q\n", destination.ID)
-		fmt.Fprintf(&b, "label = %q\n", destination.Label)
+		fmt.Fprintf(&b, "label = %q\n", label)
 		fmt.Fprintf(&b, "hosts = %s\n", tomlStringSlice(destination.Hosts))
 	}
 

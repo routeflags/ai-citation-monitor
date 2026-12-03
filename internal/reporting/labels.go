@@ -112,9 +112,9 @@ var enLabels = labels{
 	citedAnswers: "cited answers", citationShare: "citation share",
 	destinationQuestionsH: "Per-question breakdown",
 	observedHostsH:        "Observed hosts (evidence)", observedHost: "host",
-	publicationUnknownNote:  "Unknown answers in this group: %d (excluded from the answer-rate denominator).",
-	publicationDestinations: "publication destinations", noDestinations: "No publication destinations configured; " +
-		"add `[[publication_destinations]]` to aicm.toml.",
+	publicationUnknownNote:  "Unknown runs in this group: %d (citation metadata not observed; excluded from the answer-rate denominator).",
+	publicationDestinations: "publication destinations", noDestinations: "No publication-destination rows in this group " +
+		"(the report was built without destination options).",
 	compareH: "Period comparison",
 	compareNote: "`%s` -> `%s`. Differences are in percentage points. Rows whose conditions " +
 		"differ do not get a delta.",
@@ -213,9 +213,9 @@ var jaLabels = labels{
 	citedAnswers: "引用回答数", citationShare: "引用シェア",
 	destinationQuestionsH: "質問別の内訳",
 	observedHostsH:        "観測されたホスト（証跡）", observedHost: "ホスト",
-	publicationUnknownNote:  "このグループの unknown 回答: %d 件（回答率の分母から除外）。",
-	publicationDestinations: "掲載先候補", noDestinations: "掲載先候補が未設定。" +
-		"aicm.toml に `[[publication_destinations]]` を追加する。",
+	publicationUnknownNote:  "このグループの unknown run: %d 件（引用メタデータ未観測。回答率の分母から除外）。",
+	publicationDestinations: "掲載先候補", noDestinations: "このグループには掲載先候補の行が無い" +
+		"（destination オプション無しでレポートを構築した）。",
 	compareH:    "期間比較",
 	compareNote: "`%s` → `%s`。差は percentage points。条件が違う行は差を出さない。",
 	citedBefore: "引用率（前）", citedAfter: "引用率（後）",

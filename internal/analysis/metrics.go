@@ -163,7 +163,7 @@ type DomainShare struct {
 
 // PublicationDestination is one configured place a user might publish. Hosts
 // are matched on a label boundary and never rewritten: they are aggregation
-// rules, while the citation row keeps the provider's raw URL and host.
+// rules, while the citation row keeps its raw URL and recorded host.
 type PublicationDestination struct {
 	ID    string   `json:"id"`
 	Label string   `json:"label"`
@@ -718,7 +718,7 @@ func buildPublicationDestinations(
 	totalCitations int,
 ) []PublicationDestinationRate {
 	if len(destinations) == 0 {
-		return nil
+		return []PublicationDestinationRate{}
 	}
 	perRun := make([]map[int64]bool, len(destinations))
 	perRunCitations := make([]map[int64]int, len(destinations))

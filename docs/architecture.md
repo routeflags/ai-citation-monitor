@@ -35,10 +35,11 @@ depends on it).
 
 ```
 aicm run
-  -> config.Load            (defaults, validation, secrets stay in the environment)
+  -> config.Load            (defaults, validation; credentials stay out of the configuration)
   -> storage.Open           (migrations, project row)
   -> runner.BuildPlan       (question x provider/model x repeat; skip recorded plan keys)
-  -> auth check             (environment variable per provider; nothing sent when missing)
+  -> auth check             (process environment, then the current-directory .env;
+                             nothing sent when missing)
   -> runner.Execute         (bounded concurrency, one attempt per call)
        -> providers/httpclient.Do   (timeout, RPM, retry on 429/5xx only)
        -> provider adapter          (request shape, citation metadata, usage)

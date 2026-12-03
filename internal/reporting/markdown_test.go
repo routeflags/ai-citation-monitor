@@ -274,7 +274,7 @@ func TestBuildShowsPublicationDestinationRatesPerQuestion(t *testing.T) {
 		"| note | Q01 | definition | What is Example? | 2 | 100.0% (n=2/2) | 2 | 0 |",
 		"| note | Q02 | list | Where to read more? | 0 | — (not measured) (n=0/0) | 0 | 1 |",
 		"| note | www.note.com | 1 |",
-		"Unknown answers in this group: 1",
+		"Unknown runs in this group: 1",
 		"not evidence that publishing on a destination causes citations",
 		"| publication destinations | note (note.com); X (x.com) |",
 	} {
@@ -287,7 +287,7 @@ func TestBuildShowsPublicationDestinationRatesPerQuestion(t *testing.T) {
 	for _, want := range []string{
 		"### 掲載先候補: 質問別の引用状況",
 		"| note | Q01 | definition | What is Example? | 2 | 100.0%（n=2/2） | 2 | 0 |",
-		"このグループの unknown 回答: 1 件",
+		"このグループの unknown run: 1 件",
 		"掲載が引用を増やす因果効果ではない",
 	} {
 		if !strings.Contains(ja, want) {

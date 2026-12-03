@@ -1,6 +1,7 @@
 package config
 
 import (
+	"os"
 	"path/filepath"
 	"reflect"
 	"strings"
@@ -134,6 +135,37 @@ func TestPublicationDestinationsRejectOverlapAndBadHosts(t *testing.T) {
 		if !strings.Contains(problems, c.want) {
 			t.Errorf("%s: problems = %v, want %q", c.name, cfg.Problems(), c.want)
 		}
+	}
+}
+
+func TestLoadWarnsWhenATopLevelKeyIsNestedInADestination(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "aicm.toml")
+	data := `site_id = "demo"
+own_domain = "example.shop"
+market = "ja-JP"
+
+[[publication_destinations]]
+id = "note"
+hosts = ["note.com"]
+store_answer_body = false
+
+[report]
+language = "en"
+`
+	if err := os.WriteFile(path, []byte(data), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	loaded, warnings, err := Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(loaded.PublicationDestinations) != 1 || loaded.PublicationDestinations[0].ID != "note" {
+		t.Fatalf("destinations = %+v", loaded.PublicationDestinations)
+	}
+	joined := strings.Join(warnings, "\n")
+	if !strings.Contains(joined, "publication_destinations.store_answer_body") ||
+		!strings.Contains(joined, "ignored") {
+		t.Errorf("warnings = %v, want the nested key named as ignored", warnings)
 	}
 }
 

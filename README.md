@@ -187,6 +187,9 @@ label = "X"
 hosts = ["x.com", "twitter.com"]  # explicit aliases; t.co is not automatic
 ```
 
+Keep all top-level `key = value` lines before these blocks; a TOML array of
+tables changes the current table.
+
 Hosts are matched with their subdomains, so `www.note.com` belongs to `note.com`.
 Different registrable domains are never merged automatically: `x.com`,
 `twitter.com` and `t.co` are one destination only when listed together. The
@@ -220,7 +223,8 @@ Models must be specified with `--model` or in `aicm.toml`; the tool does not gue
 ### Credentials: process environment or `.env`
 
 `aicm init` asks for each provider key with hidden input (Enter skips) and writes
-the entered values to `.env` with `0600`, never to `aicm.toml`. An existing
+the entered values to a new `.env` with `0600`, never to `aicm.toml` (an existing
+file keeps its mode and is warned about when other-readable). An existing
 `.env` is left alone unless you pass `--dotenv-append` (update keys and append
 new ones) or `--dotenv-replace`. A `.env` tracked by Git or a symbolic link is
 refused, and `.env` is added to `.gitignore`.
@@ -230,7 +234,8 @@ When a provider key is needed, `aicm` resolves it in this order:
 1. the process environment;
 2. `.env` in the current directory (it never searches a parent directory).
 
-`--no-dotenv` or `AICM_NO_DOTENV=1` disables the file. The syntax is `KEY=VALUE`
+`--no-dotenv` or `AICM_NO_DOTENV=1` disables the file (and makes `init` skip key
+prompts/writes). The syntax is `KEY=VALUE`
 and full-line `#` comments, with an optional `export ` prefix. Matching quotes
 around a value are removed; there is no variable expansion or command execution;
 duplicate keys keep the last value; malformed lines are skipped and reported by

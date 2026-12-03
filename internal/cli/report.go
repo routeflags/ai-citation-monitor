@@ -9,6 +9,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/routeflags/ai-citation-monitor/internal/analysis"
+	"github.com/routeflags/ai-citation-monitor/internal/config"
 	"github.com/routeflags/ai-citation-monitor/internal/i18n"
 	"github.com/routeflags/ai-citation-monitor/internal/reporting"
 	"github.com/routeflags/ai-citation-monitor/internal/storage/sqlite"
@@ -91,9 +92,16 @@ func (a *App) runReport(cmd *cobra.Command, opts reportOptions) error {
 	})
 
 	fileName := reporting.FileName(period, result.Conditions)
+	destinations := cfg.PublicationDestinations
+	if destinations == nil {
+		destinations = []config.PublicationDestination{}
+	}
 	if opts.stdout {
 		if a.JSON {
-			return a.PrintJSON(map[string]any{"period": period, "groups": result.Groups, "totals": result.Totals, "conditions": result.Conditions})
+			return a.PrintJSON(map[string]any{
+				"period": period, "groups": result.Groups, "totals": result.Totals,
+				"conditions": result.Conditions, "publication_destinations": destinations,
+			})
 		}
 		fmt.Fprint(a.Out, markdown)
 		return nil
@@ -108,6 +116,7 @@ func (a *App) runReport(cmd *cobra.Command, opts reportOptions) error {
 		return a.PrintJSON(map[string]any{
 			"path": path, "period": period, "groups": result.Groups,
 			"totals": result.Totals, "conditions": result.Conditions,
+			"publication_destinations": destinations,
 		})
 	}
 	fmt.Fprintf(a.Out, "report: %s\n", path)

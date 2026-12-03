@@ -30,8 +30,8 @@ All notable changes to this project are documented here. The format follows
 - `aicm init --json` reports `question_set_status`, `set_version`,
   `questions_sha256`, and `brand_terms_status`.
 - `aicm init` asks for each provider API key with hidden input (Enter skips) and
-  writes only entered values to `.env` with `0600`; `aicm.toml` keeps only
-  `api_key_env` names. Existing files require `--dotenv-append` or
+  writes only entered values to a new `.env` with `0600` (existing modes are
+  preserved and warned about); `aicm.toml` keeps only `api_key_env` names. Existing files require `--dotenv-append` or
   `--dotenv-replace`, tracked or symbolic-link `.env` files are refused, and
   `.env` is added to `.gitignore`. `--non-interactive` never asks for keys.
 - `aicm` reads `.env` from the current directory only. The process environment
@@ -40,6 +40,11 @@ All notable changes to this project are documented here. The format follows
   optional `export `, full-line `#` comments and matching quotes; malformed lines
   are reported by line number only. Other-readable `.env` files produce a
   warning (the mode is not changed).
+- `.env` writes are atomic (temp file + rename), re-check the target is not a
+  symbolic link before replacing it, and preserve an existing file's mode with a
+  warning when it is other-readable. The Git-index reader handles v3
+  extended-flag entries (skip-worktree / intent-to-add), so a tracked `.env` is
+  still refused.
 - Publication destinations: `[[publication_destinations]]` in `aicm.toml`
   (`id`, `label`, `hosts`) registers candidate publishing venues separately from
   competitors. Hosts include their subdomains; `x.com`/`twitter.com`/`t.co` are
@@ -48,7 +53,8 @@ All notable changes to this project are documented here. The format follows
   answers / judgeable answers with `n`, citation counts, citation share, an
   observed-host evidence table, and explicit unknown/no-citation/unmeasured
   wording. Raw citation URLs/hosts are unchanged; the table is observational,
-  not a causal effect of publishing there.
+  not a causal effect of publishing there. `report --json` also carries the
+  configured contract at the top level and `[]` (not `null`) when empty.
 
 ### Changed
 

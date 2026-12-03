@@ -86,6 +86,11 @@ label = "X"
 hosts = ["x.com", "twitter.com"]  # explicit aliases; t.co is not automatic
 ```
 
+Keep every top-level `key = value` line before the first
+`[[publication_destinations]]` block. A TOML array of tables changes the current
+table, so a later `store_answer_body = ...` would be read as a key of the last
+destination. `aicm init` writes its own blocks in the safe order.
+
 The contract is deliberately small:
 
 - `id` is unique and is the JSON/table key.
@@ -98,10 +103,11 @@ The contract is deliberately small:
 - A public suffix (`github.io`, `co.jp`) is refused: it would group unrelated
   sites. Overlapping destinations (for example `note.com` and `blog.note.com`)
   are refused rather than assigned by list order.
-- Raw citation URLs and hosts are never rewritten. The aggregation name lives in
-  the report/JSON; `citations.raw_url` and `citations.hostname` keep the
-  provider's value, and the report's **Observed hosts** table lists those raw
-  spellings.
+- Raw citation evidence is never rewritten by destination aggregation. The
+  aggregation name lives in the report/JSON; `citations.raw_url` keeps the
+  provider's URL, `citations.hostname` keeps the host recorded at ingestion
+  (canonicalised for comparison), and the report's **Observed hosts** table
+  lists that stored host spelling.
 
 ### Denominator and display
 

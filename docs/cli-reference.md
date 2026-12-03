@@ -48,7 +48,9 @@ A provider key is resolved in this order:
 
 A parent directory is never searched. A variable present in the process
 environment wins even when it is empty; `.env` does not override it. `--no-dotenv`
-or `AICM_NO_DOTENV=1` disables the file. A missing `.env` is not an error.
+or `AICM_NO_DOTENV=1` disables the file. A missing `.env` is not an error. With
+`--no-dotenv` / `AICM_NO_DOTENV`, `init` also does not ask for or write provider
+keys.
 
 Syntax is deliberately small:
 
@@ -64,15 +66,18 @@ Syntax is deliberately small:
 
 Values are never printed, stored in a report, or included in an error message;
 `--json` output and error text stay value-free. Loading is summarised as a count
-on `--verbose` (and in the dry-run auth state). A `.env` readable by other users
-produces a warning; its mode is not changed automatically. `.env` itself is never
-wandered to: only the exact current-directory path is read.
+on `--verbose`; `--dry-run` reports only `set` / `missing` per provider. A `.env`
+readable by other users produces a warning; its mode is not changed
+automatically. `.env` itself is never
+searched: only the exact current-directory path is read.
 
 `aicm init` asks for provider keys with hidden input in a terminal (Enter skips),
-writes them to `.env` with `0600`, and leaves `aicm.toml` holding only
+writes them to a new `.env` with `0600` (an existing file keeps its mode and is
+warned about when other-readable), and leaves `aicm.toml` holding only
 `api_key_env` names. An existing `.env` is skipped unless `--dotenv-append`
 (update entered keys, append missing ones) or `--dotenv-replace` (replace the
-file) is passed. A tracked or symbolic-link `.env` is refused, and `.env` is
+file) is passed. Both flags need interactive key entry; `--non-interactive` never
+asks for keys. A tracked or symbolic-link `.env` is refused, and `.env` is
 added to `.gitignore`. No provider call is made to validate a key.
 
 ## Exit codes
@@ -291,7 +296,9 @@ The report language is `[report] language` (`en` default, `ja`). Rates always
 carry `n`; `n = 0` prints `— (not measured)`. Without `--stdout` the file is written
 to `report_dir` (default `reports/`).
 
-`--json` writes `{period, groups, totals, conditions}`. Each group carries its rates
+`--json` writes `{period, groups, totals, conditions, publication_destinations}`.
+The top-level `publication_destinations` is the configured aggregation contract;
+each group also carries its own derived `publication_destinations` rows. Each group carries its rates
 with `n` and `d`, its `competitor_rate` rows (counted per site — the registered domain
 or its registrable domain; per host when `subdomains = false`), its `domain_share`
 rows (counted per host), its `publication_destinations` rows (see below), and
@@ -317,6 +324,9 @@ label = "X"
 hosts = ["x.com", "twitter.com"]  # explicit aliases; t.co is not automatic
 ```
 
+Keep all top-level `key = value` lines before the first
+`[[publication_destinations]]` block: a TOML array of tables changes the current
+table, so a later `store_answer_body = ...` would belong to the last destination.
 `id` must be unique and start with a lower-case letter; `label` defaults to it.
 `hosts` match themselves and their subdomains on a label boundary, so `www.note.com`
 is grouped under `note.com`. Different registrable domains are never merged
@@ -327,7 +337,8 @@ The Markdown report adds a **Publication destinations** section per group: cited
 answers / judgeable answers with `n`, citation count, citation share (all citations
 in the group), a question-level breakdown, and an **Observed hosts** evidence table.
 A destination with judgeable runs but no citation is `0.0% (n=0/D)`; `n=0/0` is
-unmeasured. Unknown answers are excluded from `n` and shown separately. One answer
+unmeasured. Unknown runs (citation metadata not observed, including failed calls)
+are excluded from `n` and shown separately. One answer
 can cite several destinations, so the rates are not exclusive and do not sum to
 100%. The section is an observation of the sample, not a causal effect of
 publishing there. See [metric definitions](metrics.md#publication-destinations).
