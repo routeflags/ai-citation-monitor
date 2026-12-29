@@ -16,13 +16,15 @@ import (
 )
 
 type reportOptions struct {
-	period   string
-	provider string
-	model    string
-	stage    string
-	compare  string
-	out      string
-	stdout   bool
+	period             string
+	provider           string
+	model              string
+	stage              string
+	questionSetVersion string
+	questionSetSHA256  string
+	compare            string
+	out                string
+	stdout             bool
 }
 
 func (a *App) reportCommand() *cobra.Command {
@@ -34,7 +36,10 @@ func (a *App) reportCommand() *cobra.Command {
 
 The file name carries the period and every group condition (provider, model,
 stage, question set hash), so reports of different conditions never overwrite
-each other. A rate with no denominator is written as "—（未測定）", never 0.0%.`,
+each other. When a report aggregates more than one question set, the name lists
+every hash it contains (qs-<hash>+<hash>); a run that recorded no set contributes
+"unrecorded". --question-set-version and --question-set-sha256 narrow the report
+to one question set. A rate with no denominator is written as "—（未測定）", never 0.0%.`,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return a.runReport(cmd, opts)
 		},
@@ -44,6 +49,9 @@ each other. A rate with no denominator is written as "—（未測定）", never
 	flags.StringVar(&opts.provider, "provider", "", "only this provider")
 	flags.StringVar(&opts.model, "model", "", "only this model")
 	flags.StringVar(&opts.stage, "stage", "", "only this stage")
+	flags.StringVar(&opts.questionSetVersion, "question-set-version", "", "only this recorded question set version")
+	flags.StringVar(&opts.questionSetSHA256, "question-set-sha256", "",
+		"only this question set sha256 (a unique prefix of 8+ hex characters works)")
 	flags.StringVar(&opts.compare, "compare", "", "also compare with this period (or \"previous\")")
 	flags.StringVar(&opts.out, "out", "", "directory for the report (default from the config)")
 	flags.BoolVar(&opts.stdout, "stdout", false, "write the report to stdout instead of a file")
@@ -74,7 +82,11 @@ func (a *App) runReport(cmd *cobra.Command, opts reportOptions) error {
 	if err != nil {
 		return failf(ExitConfig, "period_invalid", "%v", err)
 	}
-	filter := sqlite.RunFilter{Provider: opts.provider, Model: opts.model, Stage: opts.stage}
+	filter, err := buildRunFilter(ctx, db, opts.provider, opts.model, opts.stage,
+		questionSetFlags{opts.questionSetVersion, opts.questionSetSHA256})
+	if err != nil {
+		return err
+	}
 	result, err := analysis.LoadPeriod(ctx, db, period, filter, analysisOpts)
 	if err != nil {
 		return failf(ExitConfig, "db_unavailable", "%v", err)

@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"encoding/hex"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/routeflags/ai-citation-monitor/migrations"
@@ -132,6 +133,55 @@ func TestDifferentModelIsADifferentRun(t *testing.T) {
 	}
 	if len(byModel) != 1 || byModel[0].Model != "gpt-b" {
 		t.Errorf("model filter returned %+v", byModel)
+	}
+}
+
+// The report narrows to one question set in SQL, the same layer that narrows by
+// provider, model and stage (D32).
+func TestRunFilterNarrowsByQuestionSet(t *testing.T) {
+	db := newTestDB(t)
+	ctx := context.Background()
+	project, question := seedProject(t, db)
+
+	first := sampleWrite(project, question, "key-1", "gpt-test")
+	first.QuestionSetVersion, first.QuestionSetSHA256 = "1.0.0", "aaaa1111"
+	second := sampleWrite(project, question, "key-2", "gpt-test")
+	second.RepeatIndex = 2
+	second.QuestionSetVersion, second.QuestionSetSHA256 = "1.1.0", "bbbb2222"
+	for _, write := range []RunWrite{first, second} {
+		if _, _, err := db.InsertRun(ctx, write); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	byVersion, err := db.Runs(ctx, RunFilter{QuestionSetVersion: "1.1.0"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(byVersion) != 1 || byVersion[0].QuestionSetSHA256 != "bbbb2222" {
+		t.Errorf("version filter returned %+v", byVersion)
+	}
+	bySHA, err := db.Runs(ctx, RunFilter{QuestionSetSHA256: "aaaa1111"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(bySHA) != 1 || bySHA[0].QuestionSetVersion != "1.0.0" {
+		t.Errorf("hash filter returned %+v", bySHA)
+	}
+	none, err := db.Runs(ctx, RunFilter{QuestionSetVersion: "9.9.9"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(none) != 0 {
+		t.Errorf("a filter that matches nothing returned %+v", none)
+	}
+
+	hashes, err := db.QuestionSetSHA256s(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Join(hashes, ",") != "aaaa1111,bbbb2222" {
+		t.Errorf("QuestionSetSHA256s = %v, want the two recorded hashes in value order", hashes)
 	}
 }
 

@@ -7,7 +7,7 @@ import "github.com/routeflags/ai-citation-monitor/internal/i18n"
 type labels struct {
 	title, generated                                                                                       string
 	conditionsH, conditionsNote, item, value                                                               string
-	mixedConditions                                                                                        string
+	mixedConditions, mixedQuestionSetHint                                                                  string
 	provider, model, stage, endpoint, search, method, qsVersion, qsSha, normVersion, observedRange         string
 	brandTermsStatus, brandTermsStatusProposed, brandTermsStatusConfirmed, brandTermsStatusNotDeclared     string
 	brandTermsStatusNote                                                                                   string
@@ -42,6 +42,8 @@ var enLabels = labels{
 		"and its rate is not one measurement.",
 	mixedConditions: "**%s** mixes measurement conditions (%s). Its rate is an average " +
 		"over them, not one measurement.",
+	mixedQuestionSetHint: " To read one question set on its own, narrow the report with " +
+		"`--question-set-version` or `--question-set-sha256` (a unique hash prefix of 8 or more characters).",
 	item: "item", value: "value",
 	provider: "provider", model: "model", stage: "stage",
 	endpoint: "API endpoint version", search: "search enabled", method: "measurement method",
@@ -150,6 +152,8 @@ var jaLabels = labels{
 		"（`mixed_conditions`）を明示し、その率は 1 つの測定ではない。",
 	mixedConditions: "**%s** は計測条件が混在している（%s）。率はそれらの平均であり、" +
 		"1 つの測定ではない。",
+	mixedQuestionSetHint: " 1 つの質問セットだけで読むには `--question-set-version` か " +
+		"`--question-set-sha256`（一意な 8 文字以上のハッシュ接頭辞）で絞る。",
 	item: "項目", value: "値",
 	provider: "プロバイダー", model: "モデル", stage: "stage",
 	endpoint: "API エンドポイント版", search: "検索の有効化", method: "測定方法",

@@ -89,12 +89,17 @@ func writeConditions(b *strings.Builder, text labels, result *analysis.Result, o
 
 	// A group is provider x model x stage, so a period can put records of different
 	// measurement conditions in one group. The rate is still printed, but the group
-	// must not look like one measurement (D24).
+	// must not look like one measurement (D24). A question-set mix also says how to
+	// read one set on its own (D32).
 	for _, group := range result.Groups {
 		if len(group.MixedConditions) == 0 {
 			continue
 		}
-		fmt.Fprintf(b, "> "+text.mixedConditions+"\n\n", group.Label(), strings.Join(group.MixedConditions, "; "))
+		line := fmt.Sprintf(text.mixedConditions, group.Label(), strings.Join(group.MixedConditions, "; "))
+		if mixesQuestionSet(group.MixedConditions) {
+			line += text.mixedQuestionSetHint
+		}
+		fmt.Fprintf(b, "> %s\n\n", line)
 	}
 
 	if opts.Config == nil {
@@ -113,6 +118,18 @@ func writeConditions(b *strings.Builder, text labels, result *analysis.Result, o
 	if len(opts.Config.BrandTerms) == 0 {
 		b.WriteString(text.brandTermsMissing + "\n\n")
 	}
+}
+
+// mixesQuestionSet reports whether a mixed-conditions list names a question set
+// field, which is when the report can point at the flag that narrows to one set.
+// The list is the "<field>: <values>" lines analysis builds.
+func mixesQuestionSet(mixed []string) bool {
+	for _, line := range mixed {
+		if strings.HasPrefix(line, "question_set_") {
+			return true
+		}
+	}
+	return false
 }
 
 func writeObserved(b *strings.Builder, text labels, result *analysis.Result) {

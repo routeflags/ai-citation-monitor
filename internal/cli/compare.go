@@ -7,16 +7,17 @@ import (
 
 	"github.com/routeflags/ai-citation-monitor/internal/analysis"
 	"github.com/routeflags/ai-citation-monitor/internal/i18n"
-	"github.com/routeflags/ai-citation-monitor/internal/storage/sqlite"
 )
 
 type compareOptions struct {
-	period         string
-	baseline       string
-	provider       string
-	model          string
-	stage          string
-	comparableOnly bool
+	period             string
+	baseline           string
+	provider           string
+	model              string
+	stage              string
+	questionSetVersion string
+	questionSetSHA256  string
+	comparableOnly     bool
 }
 
 func (a *App) compareCommand() *cobra.Command {
@@ -28,7 +29,11 @@ func (a *App) compareCommand() *cobra.Command {
 
 Differences are in percentage points. When the two sides are not the same
 measurement (different endpoint version, question set or tool version) the row
-says so instead of subtracting, and --comparable-only hides those rows.`,
+says so instead of subtracting, and --comparable-only hides those rows.
+
+--question-set-version and --question-set-sha256 narrow both periods to one
+question set, so a stage that was reassigned to a new set can still be compared
+against its own past.`,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return a.runCompare(cmd, opts)
 		},
@@ -39,6 +44,9 @@ says so instead of subtracting, and --comparable-only hides those rows.`,
 	flags.StringVar(&opts.provider, "provider", "", "only this provider")
 	flags.StringVar(&opts.model, "model", "", "only this model")
 	flags.StringVar(&opts.stage, "stage", "", "only this stage")
+	flags.StringVar(&opts.questionSetVersion, "question-set-version", "", "only this recorded question set version")
+	flags.StringVar(&opts.questionSetSHA256, "question-set-sha256", "",
+		"only this question set sha256 (a unique prefix of 8+ hex characters works)")
 	flags.BoolVar(&opts.comparableOnly, "comparable-only", false, "hide rows whose conditions differ")
 	return cmd
 }
@@ -81,7 +89,11 @@ func (a *App) runCompare(cmd *cobra.Command, opts compareOptions) error {
 		}
 	}
 
-	filter := sqlite.RunFilter{Provider: opts.provider, Model: opts.model, Stage: opts.stage}
+	filter, err := buildRunFilter(ctx, db, opts.provider, opts.model, opts.stage,
+		questionSetFlags{opts.questionSetVersion, opts.questionSetSHA256})
+	if err != nil {
+		return err
+	}
 	baseResult, err := analysis.LoadPeriod(ctx, db, baseline, filter, analysisOpts)
 	if err != nil {
 		return failf(ExitConfig, "db_unavailable", "%v", err)
@@ -125,11 +137,13 @@ func (a *App) runCompare(cmd *cobra.Command, opts compareOptions) error {
 }
 
 type trendOptions struct {
-	period   string
-	interval string
-	provider string
-	model    string
-	stage    string
+	period             string
+	interval           string
+	provider           string
+	model              string
+	stage              string
+	questionSetVersion string
+	questionSetSHA256  string
 }
 
 func (a *App) trendsCommand() *cobra.Command {
@@ -160,7 +174,11 @@ func (a *App) trendsCommand() *cobra.Command {
 			if err != nil {
 				return failf(ExitConfig, "period_invalid", "%v", err)
 			}
-			filter := sqlite.RunFilter{Provider: opts.provider, Model: opts.model, Stage: opts.stage}
+			filter, err := buildRunFilter(ctx, db, opts.provider, opts.model, opts.stage,
+				questionSetFlags{opts.questionSetVersion, opts.questionSetSHA256})
+			if err != nil {
+				return err
+			}
 			result, err := analysis.LoadPeriod(ctx, db, period, filter, analysisOpts)
 			if err != nil {
 				return failf(ExitConfig, "db_unavailable", "%v", err)
@@ -198,5 +216,8 @@ func (a *App) trendsCommand() *cobra.Command {
 	flags.StringVar(&opts.provider, "provider", "", "only this provider")
 	flags.StringVar(&opts.model, "model", "", "only this model")
 	flags.StringVar(&opts.stage, "stage", "", "only this stage")
+	flags.StringVar(&opts.questionSetVersion, "question-set-version", "", "only this recorded question set version")
+	flags.StringVar(&opts.questionSetSHA256, "question-set-sha256", "",
+		"only this question set sha256 (a unique prefix of 8+ hex characters works)")
 	return cmd
 }

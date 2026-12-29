@@ -471,13 +471,20 @@ func boolInt(value bool) int {
 }
 
 // RunFilter narrows a run query. StartUTC is inclusive, EndUTC exclusive.
+//
+// QuestionSetVersion and QuestionSetSHA256 narrow to the runs of one question set.
+// Both are exact values: a short hash prefix is resolved against the recorded
+// hashes before the filter is built (D32), so the SQL stays an equality and no
+// LIKE escaping is involved.
 type RunFilter struct {
-	RunID    int64
-	StartUTC string
-	EndUTC   string
-	Provider string
-	Model    string
-	Stage    string
+	RunID              int64
+	StartUTC           string
+	EndUTC             string
+	Provider           string
+	Model              string
+	Stage              string
+	QuestionSetVersion string
+	QuestionSetSHA256  string
 }
 
 // Runs reads runs with their question text and usage totals.
@@ -521,6 +528,14 @@ func (d *DB) Runs(ctx context.Context, filter RunFilter) ([]Run, error) {
 		sqlText += ` AND r.stage = ?`
 		args = append(args, filter.Stage)
 	}
+	if filter.QuestionSetVersion != "" {
+		sqlText += ` AND r.question_set_version = ?`
+		args = append(args, filter.QuestionSetVersion)
+	}
+	if filter.QuestionSetSHA256 != "" {
+		sqlText += ` AND r.question_set_sha256 = ?`
+		args = append(args, filter.QuestionSetSHA256)
+	}
 	sqlText += ` ORDER BY r.started_at_utc, q.question_key, r.repeat_index`
 
 	rows, err := d.sql.QueryContext(ctx, sqlText, args...)
@@ -554,6 +569,28 @@ func (d *DB) Runs(ctx context.Context, filter RunFilter) ([]Run, error) {
 		runs = append(runs, run)
 	}
 	return runs, rows.Err()
+}
+
+// QuestionSetSHA256s lists the distinct question-set hashes recorded on runs, in
+// value order. A run that recorded no set contributes nothing (the empty value is
+// not a hash). The list is what a short hash prefix is resolved against before
+// RunFilter.QuestionSetSHA256 filters by the full value (D32).
+func (d *DB) QuestionSetSHA256s(ctx context.Context) ([]string, error) {
+	rows, err := d.sql.QueryContext(ctx,
+		`SELECT DISTINCT question_set_sha256 FROM runs WHERE question_set_sha256 <> '' ORDER BY question_set_sha256`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	hashes := make([]string, 0, 8)
+	for rows.Next() {
+		var sha string
+		if err := rows.Scan(&sha); err != nil {
+			return nil, err
+		}
+		hashes = append(hashes, sha)
+	}
+	return hashes, rows.Err()
 }
 
 func nullInt(value sql.NullInt64) *int {
