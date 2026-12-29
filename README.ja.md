@@ -157,7 +157,7 @@ stages:
     question_ids: [Q01, Q02]
 ```
 
-`aicm init` は確認した入力からこの形のセットを書き出します。`set_version: 1.0.0`、`smoke`（質問ごとに 1 run）と `initial`（3 runs）の 2 ステージで、どちらにも入力した全質問が入ります。後からセットを置き換えても質問行は upsert されるだけで、新しいセットに無い既存質問は有効なまま残ります。その場合は警告が出て、`aicm run` はその質問も計画します。
+`aicm init` は確認した入力からこの形のセットを書き出します。`set_version: 1.0.0`、`smoke`（質問ごとに 1 run）と `initial`（3 runs）の 2 ステージで、どちらにも入力した全質問が入ります。後からセットを置き換えても質問行は upsert されるだけで、新しいセットに無い既存質問は有効なまま残ります。その場合は警告が出て、`aicm run` はその質問も計画します。`aicm questions import --prune` を使うと、新しいセットに無い質問を削除せずに無効化できます（過去の run は参照を保ちます）。個別の切り替えは `aicm questions deactivate <id>` / `activate <id>`、一覧は `aicm questions list --all` です。
 
 `aicm questions import --file questions.yml --check` は検算だけを行い、何も書きません。見るのはステージの入れ子（`smoke` ⊆ `initial`、`regular` があればさらにその下）、`runs_per_question`（1〜5）、ステージごとの往復回数です。`--check` を外すと保存され、`aicm questions list` で中身を確認できます。
 
@@ -200,7 +200,7 @@ aicm run --provider openai --model YOUR_SUPPORTED_MODEL \
   --stage smoke --repeat 1 --dry-run
 ```
 
-`--dry-run` はAPIにリクエストを送信せず、APIキーも必要ありません。金額の見積り機能ではないため、利用料金は各プロバイダーの料金表で確認してください。
+`--dry-run` はAPIにリクエストを送信せず、APIキーも必要ありません。金額の見積り機能ではないため、利用料金は各プロバイダーの料金表で確認してください。`--stage` は記録ラベルであり質問の絞り込みには使いません。特定の質問だけを回すときは `--question-id Q01,Q02` を使い、`--limit` はその選択後に適用されます。
 
 ### 3. 実際に計測する
 
@@ -275,13 +275,14 @@ aicm verify
 | コマンド | 機能 |
 |---|---|
 | `aicm init` | 設定ファイル・SQLite・最初の質問セット・`.env` キーの初期化 |
-| `aicm questions add\|list\|import` | 質問の追加・一覧・インポート |
+| `aicm questions add\|list\|import\|deactivate\|activate` | 質問の追加・一覧・インポート・有効/無効の切り替え |
 | `aicm run` | API計測・事前確認・実行記録 |
 | `aicm report` | Markdownレポート生成 |
 | `aicm compare` | 期間別比較 |
 | `aicm trends` | 日次・週次・月次トレンド |
 | `aicm competitors add\|list\|remove` | 競合ドメインの管理 |
-| `aicm export` | CSV/JSON/JSONL出力 |
+| `aicm export` | CSV/JSON/JSONL出力（本文と検索クエリは `--with-answer` / `--with-queries` の明示時のみ） |
+| `aicm show` | 1 run の回答本文・検索クエリ・引用・使用量を表示 |
 | `aicm verify` | 保存した証拠と参照関係の整合性チェック |
 | `aicm version` | バージョンとAPI情報の表示 |
 
@@ -302,7 +303,7 @@ aicm verify
 ## 保存データ・費用・安全性
 
 - **ローカル保存：** SQLiteが原本です。外部DBや専用サーバーは不要です。
-- **証拠の保存：** 通常モードは回答本文とAPIの生JSONを保存し、認証情報は除去します。`aicm run --store hash-only` または `store_answer_body = false` で本文と生JSONの保存を省略できますが、後から内容を再確認することはできません。
+- **証拠の保存：** 通常モードは回答本文とAPIの生JSONを保存し、認証情報は除去します。`aicm run --store hash-only` または `store_answer_body = false` で本文と生JSONの保存を省略できますが、後から内容を再確認することはできません。既定の export は回答ハッシュのみで、本文と検索クエリは `aicm show --run <id>` または `aicm export --with-answer` / `--with-queries` で明示的に出力します。
 - **中断・再開：** 同じ質問バージョン・プロバイダー・モデル・反復回数・ステージ・セッションについて、記録済みの呼び出しは再送信しません。**失敗記録も再送信されない**ため、問題解決後に再計測する場合は別の `--session` を指定します。
 - **費用管理：** 対話環境では実行確認が必要です。非対話で実行する際は `--yes` を指定します。HTTPリトライによって追加課金が発生する可能性があります。
 - **限界：** 引用率は質問設計、言語・地域、モデル・APIの仕様、計測時期に左右されます。検索順位や売上向上を保証する指標ではありません。

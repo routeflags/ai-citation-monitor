@@ -99,6 +99,7 @@ Reasons are stable strings: `config_incomplete`, `config_invalid`, `auth_missing
 `model_missing`, `questions_missing`,
 `api_failure`, `partial_failure`, `evidence_inconsistent`, `question_set_invalid`,
 `question_file_exists`, `question_file_conflict`, `question_write_failed`,
+`question_not_found`, `run_not_found`,
 `set_version_required`, `dotenv_write_failed`, `period_invalid`, `usage`.
 
 ## init
@@ -169,7 +170,8 @@ identical set's version and bumps an existing numeric `X.Y.Z` by one patch
 existing version needs it. `init` upserts question rows like `questions import`;
 replacing the YAML file does not delete questions already stored, and it warns
 when stored questions are absent from the new set. Those questions stay active
-and `aicm run` still plans them.
+and `aicm run` still plans them; `aicm questions import --prune` deactivates the
+ones missing from the imported set (rows and past runs stay).
 
 With `--non-interactive`, question data is explicit: pass `--questions-file
 questions.yml` to import an existing YAML set (CSV stays the separate `aicm
@@ -212,8 +214,10 @@ replacement (or edit the file) to repair it. No database row is touched.
 
 ```
 aicm questions add --id Q01 --text "..." --category definition [--language ja] [--version V]
-aicm questions list
-aicm questions import --file questions.yml|questions.csv [--stage smoke] [--check] [--dry-run] [--strict] [--language ja]
+aicm questions list [--all]
+aicm questions deactivate <id>
+aicm questions activate <id>
+aicm questions import --file questions.yml|questions.csv [--stage smoke] [--check] [--dry-run] [--strict] [--prune] [--language ja]
 ```
 
 - Categories: `definition`, `comparison`, `regulation`, `effect`, `safety`,
@@ -223,13 +227,29 @@ aicm questions import --file questions.yml|questions.csv [--stage smoke] [--chec
   measurement.
 - `aicm init` can write and import the first YAML set interactively, or import
   one with `--questions-file`. CSV lists still use `questions import`.
+- `list` shows active questions. `--all` includes inactive questions, printing an
+  `active` column and active/inactive counts; `--json` lists the same rows.
+- `deactivate <id>` / `activate <id>` flip `questions.active` for the question key
+  (for example `Q01`). The row, its `question_versions` and every run that
+  references it are kept, so past reports and `verify` continue to read the same
+  evidence; only `run` stops planning a deactivated question. Both commands are
+  idempotent (`changed=false` when the flag already had that value). An unknown id
+  is `question_not_found` (exit 2).
+- `import --prune` deactivates active questions that are not in the imported set
+  (YAML or CSV) after upserting the rest. Rows are never deleted: `runs` still
+  reference their `question_id`. It cannot be combined with `--stage` (importing
+  one stage would deactivate every question outside it), and `--check` /
+  `--dry-run` write nothing, so they prune nothing. Re-importing a set that
+  includes a deactivated question — or `questions add` with the same id —
+  activates it again. `--prune` adds `deactivated=N` to the summary (`deactivated`
+  in `--json`); without the flag the output is unchanged.
 - `import --check` validates and prints the summary without writing anything.
-- `import --strict` turns the stage nesting warning into an error (exit 1, and not a
-  single row is written). Without it a broken nesting only warns — and a broken
+- `import --strict` turns the stage nesting warning into an error (exit 1, and not
+  a single row is written). Without it a broken nesting only warns — and a broken
   nesting means the stage question sets no longer line up between runs, so the
   coverage denominator (questions with at least one citation-judgeable answer) stops
-  meaning the same thing. `--strict` works with `--check` and `--dry-run`; CSV has no
-  stages, so there it changes nothing.
+  meaning the same thing. `--strict` works with `--check` and `--dry-run`; CSV has
+  no stages, so there it changes nothing.
 - CSV requires the header `id,text,category`; `language` and `version` are optional
   columns.
 
@@ -238,10 +258,23 @@ aicm questions import --file questions.yml|questions.csv [--stage smoke] [--chec
 ```
 aicm run [--provider openai|gemini|anthropic|perplexity|grok|openai,anthropic,...] [--source ...] [--model M]
          [--repeat N] [--stage smoke|initial|regular] [--concurrency N] [--rpm N]
-         [--limit N] [--session S] [--store full|hash-only] [--dry-run] [--yes]
+         [--limit N] [--question-id Q01,Q02] [--session S] [--store full|hash-only]
+         [--dry-run] [--yes]
 ```
 
 - One call = one question x one repeat x one provider/model. `--repeat` is 1..5.
+- `--question-id` selects specific stored active questions: comma separated and
+  repeatable (`--question-id Q01,Q02` or `--question-id Q01 --question-id Q02`).
+  Spaces and duplicates are ignored. An unknown or inactive id is a usage error
+  (exit 2) before anything is sent; silently planning nothing would look like a
+  measurement of zero. The selected set keeps `question_key` order, and `--limit`
+  takes the first N of that set. Without the flag, every active question is
+  planned.
+- `--stage` is only the label recorded on the run (`smoke` / `initial` /
+  `regular`); it does not filter questions. The stage membership in
+  `stages.<name>.question_ids` belongs to the YAML question set and is not stored
+  in the database; choose questions with `--question-id` (or import only a stage
+  with `questions import --stage`).
 - A call already recorded with the same conditions and session is skipped, so a
   resumed run never pays twice. `--session` defaults to today's JST date.
 - **A recorded failure holds its condition for that session.** The database keeps
@@ -414,14 +447,51 @@ data stays readable; fix the value before the next `run`.
 ```
 aicm export [--format csv|json|jsonl] [--out FILE] [--period all|30d|A:B]
             [--provider P] [--model M] [--stage S]
+            [--with-answer] [--with-queries]
 ```
 
 - `csv` — one flat row per run (spreadsheet friendly).
 - `jsonl` — one JSON object per run, with its citations nested.
 - `json` — one document with metadata and the rows.
+- By default a row carries `answer_sha256` and never the answer text or the search
+  queries. `--with-answer` adds `answer_text`; `--with-queries` adds
+  `search_queries` (an array). Either flag also adds `body_stored`. The answer body
+  is large and may contain private or sensitive text, so it stays out unless asked
+  for.
+- `body_stored: false` means the run was recorded hash-only (`--store hash-only`):
+  `answer_text` is empty and `search_queries` is `[]`, which is "not stored", not
+  "no queries were sent". `body_stored: true` with empty fields means the body was
+  stored and contained no text/queries.
+- In CSV the evidence columns are appended at the end, in the order `answer_text`,
+  `search_queries`, `body_stored` (only the columns whose flag was passed, plus
+  `body_stored` with either flag). `search_queries` is one JSON array cell.
+- Search queries are read from `responses.raw_response_json` by the provider's own
+  adapter parser: `output[].type == "web_search_call"` `action.queries` (or
+  `action.query`) for openai and grok, `groundingMetadata.webSearchQueries` for
+  gemini, `output[].type == "search_results"` `queries` for perplexity, and
+  `server_tool_use` (`name == "web_search"`) `input.query` for anthropic. A
+  provider/body without queries yields `[]`.
 
 Exports are derived: the database stays the source of truth and every export can
 be regenerated.
+
+## show
+
+```
+aicm show --run <id>
+```
+
+Prints one recorded run: its question, condition, status, timestamps, answer hash,
+answer text, search queries, citations and usage (tokens and tool calls). Asking
+for one run is explicit, so the human output includes the stored answer; a
+hash-only run says the body was not stored instead of showing an empty answer. A
+failed run still opens and shows its error code and message.
+
+`--json` emits the same run object as `export --format jsonl` (always including
+`answer_text`, `body_stored`, `search_queries` and `citations`) plus a top-level
+`total_tokens`. `--run` must be a positive id; an unknown id is `run_not_found`
+(exit 2). The command reads the database only; it needs no credential and calls no
+provider.
 
 ## verify
 

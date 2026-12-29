@@ -12,6 +12,37 @@ All notable changes to this project are documented here. The format follows
   tape beside it): `init`, a dry run, one live run of two calls, and the report.
   The recording uses a fictional domain, so its citation rates are zero by
   construction.
+- `aicm run --question-id Q01,Q02` (comma separated and repeatable) selects
+  specific stored active questions. Unknown or inactive ids exit 2 before any
+  call is sent; the selected set keeps `question_key` order and `--limit` takes
+  the first N of it. `--stage` remains a recorded label and does not filter;
+  stage membership is not stored in the database (D29).
+- `aicm questions deactivate <id>` / `activate <id>` flip `questions.active`
+  without deleting the row, its versions or the runs that reference it, and are
+  idempotent. `aicm questions import --prune` deactivates active questions that
+  are not in the imported set (YAML or CSV; it cannot be combined with
+  `--stage`, and `--check`/`--dry-run` prune nothing). `aicm questions list
+  --all` shows inactive questions. Re-importing or adding a deactivated id
+  activates it again (D30).
+- `aicm export --with-answer` adds `answer_text`, and `--with-queries` adds the
+  search queries the model sent plus `body_stored` (hash-only runs say the body
+  was not stored). The default export is unchanged; in CSV the extra columns
+  are appended only when requested, with `search_queries` as one JSON array
+  cell. `aicm show --run <id>` shows one run's answer text, queries, citations
+  and usage in human or JSON form (D31).
+- Search-query extraction lives in each provider adapter (`SearchQueries`):
+  openai/grok `web_search_call.action.queries` or `action.query`, gemini
+  `groundingMetadata.webSearchQueries`, perplexity `search_results.queries`, and
+  anthropic `server_tool_use` `input.query`.
+
+### Changed
+
+- `aicm questions import` and `questions add` reactivate a stored question that
+  was deactivated; the init warning about questions missing from a replacement
+  set now points at `questions import --prune`. `aicm run` with no active
+  questions names `questions activate <id>` as the recovery.
+- New error reasons: `question_not_found` (deactivate/activate an unknown
+  question id) and `run_not_found` (`show --run` an unknown id).
 
 ## [0.4.0] - 2026-12-04
 

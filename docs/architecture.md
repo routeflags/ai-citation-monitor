@@ -48,8 +48,8 @@ aicm run
   -> summary + exit code
 ```
 
-`aicm report`, `compare`, `trends` and `export` only read the database; they never
-call a provider.
+`aicm report`, `compare`, `trends`, `export` and `show` only read the database;
+they never call a provider.
 
 ## The provider boundary
 
@@ -64,7 +64,9 @@ Ask(ctx context.Context, req Request) (Result, error)
 A `Result` always exists — success, provider error, transport error or cancellation
 — so a failure is recorded like any other outcome. Provider JSON never leaves the
 adapter package: the runner only sees extracted text, citations, usage numbers and
-an observability flag.
+an observability flag. For after-the-fact reading (`aicm show`, `aicm export
+--with-queries`), each adapter also exposes `SearchQueries(raw []byte) []string`;
+the CLI only dispatches by the provider recorded on the run (D31).
 
 `EndpointVersion()` is written into every run (`api_endpoint_version`). When an
 adapter starts speaking a different API surface, the old and new measurements are
@@ -102,6 +104,14 @@ rules in `aicm.toml` (D28), so the citation evidence stays exactly as recorded.
 The report derives per-destination rates from `citations.hostname` and prints the
 raw host spellings; it never rewrites `citations.raw_url` or `citations.hostname`.
 
+`questions.active` is the one management flag the CLI flips. `questions
+deactivate <id>`, `questions activate <id>` and `questions import --prune` update
+only `active`; they never delete the question row or its versions, because past
+`runs` still reference `question_id` (D30). An import or `questions add` for that
+key activates it again. `run` plans only active questions; recorded runs keep
+counting in reports, and the roster of questions with no run in a period is the
+active set.
+
 `question_sets` also carries the declared status of the imported brand terms
 (`proposed` / `confirmed`, migration 0003). It is provenance: a report resolves it
 from the `question_set_sha256` recorded on its runs, never from the YAML file on
@@ -133,7 +143,10 @@ other's place makes a correct answer look edited.
 `responses.body_stored` is 1 when the answer text and the raw JSON are there and 0
 when the run was recorded hash-only (`--store hash-only`, `store_answer_body =
 false`). A hash-only row is a choice, not evidence loss: `verify` skips the hash and
-emptiness checks for it, and nothing in `report` or `export` needs the text.
+emptiness checks for it, and nothing in `report` or `export` needs the text. The
+body itself and the search queries extracted from `raw_response_json` appear only
+through `aicm show --run` and `aicm export --with-answer/--with-queries`; the
+default export contract still carries `answer_sha256` (D19, D31).
 
 The second constraint is why a recorded *failure* is not resent in the same
 session: the condition already has its row. `aicm run` reports those calls and

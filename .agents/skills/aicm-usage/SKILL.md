@@ -20,7 +20,7 @@ Use `aicm` as a sample-based measurement tool, not as a source of general AI sea
 
 `aicm init` writes the initial configuration through the database project row. In a terminal it also asks for the first questions (text and category), writes `questions.yml`, and imports it, so `aicm questions list` and a dry-run with a chosen provider/model (`aicm run --provider PROVIDER --model MODEL --dry-run`) work immediately. The prompts show a fictional Wiki as `(e.g. ...)` and the current/default value in `[...]`; an example is never a default and is saved only if the user types it. The flow is local: it needs no provider key and makes no network call.
 
-For automation, pass the site flags and make the question half explicit: `--questions-file questions.yml` imports an existing YAML set, or `--no-questions` skips it. With neither, init skips questions and never invents sample questions. Both an existing configuration (`--force`) and an existing generated question file (`--force-questions`) require explicit opt-in before replacement; a generated path that is the configuration or database is rejected, and a changed replacement bumps `set_version` (or use `--set-version`). Re-importing upserts questions: questions already stored but absent from the new set stay active, and init warns about them.
+For automation, pass the site flags and make the question half explicit: `--questions-file questions.yml` imports an existing YAML set, or `--no-questions` skips it. With neither, init skips questions and never invents sample questions. Both an existing configuration (`--force`) and an existing generated question file (`--force-questions`) require explicit opt-in before replacement; a generated path that is the configuration or database is rejected, and a changed replacement bumps `set_version` (or use `--set-version`). Re-importing upserts questions: questions already stored but absent from the new set stay active, and init warns about them. When replacing a set, `aicm questions import --prune` deactivates the missing questions (rows and past runs stay), and `questions deactivate <id>` / `activate <id>` change one at a time. `questions list --all` shows inactive questions.
 
 ## Safe measurement workflow
 
@@ -38,7 +38,7 @@ For automation, pass the site flags and make the question half explicit: `--ques
    aicm run --provider openai --model MODEL --stage smoke --repeat 1 --dry-run
    ```
 
-   Replace `MODEL` only with a user-selected or verified supported model. Review the target, planned calls, conditions, and storage mode. If the planned calls or storage differ from the user's authorization, stop and ask.
+   Replace `MODEL` only with a user-selected or verified supported model. Review the target, planned calls, conditions, and storage mode. If the planned calls or storage differ from the user's authorization, stop and ask. `--stage` is a recorded label, not a question filter: use `--question-id Q01,Q02` (comma separated or repeated) to plan specific active questions, and `--limit` applies after that selection. Unknown or inactive ids exit 2.
 4. Only after explicit authorization, run the approved scope. Keep the provider, model, stage, repeat count, and session deliberate. Prefer a small smoke run first; use `--limit` when the user has asked for a subset. `--yes` bypasses the interactive confirmation only; it does not grant authorization.
 5. Inspect the result, then verify recorded evidence:
 
@@ -53,7 +53,7 @@ For automation, pass the site flags and make the question half explicit: `--ques
 
 - Full storage is the default and retains answer text and provider JSON (with credential redaction). If the database will be committed, shared, or otherwise must not retain response bodies, use `--store hash-only` or set `store_answer_body = false` before the run. Hash-only preserves aggregate metrics but prevents later inspection of answer text and verification of the hash against the body.
 - Runs are resumable: the same recorded conditions and session are skipped, including failures. Do not rerun casually. After fixing a failed call, use a new `--session` only when the user authorizes a new measurement; this creates a new measurement condition and may incur another charge.
-- Keep exports and reports derived from the database. Do not overwrite existing outputs without approval. Use `aicm export --format json|jsonl|csv` when structured data is requested.
+- Keep exports and reports derived from the database. Do not overwrite existing outputs without approval. Use `aicm export --format json|jsonl|csv` when structured data is requested. Default exports omit the answer text and search queries; `aicm show --run ID` or `export --with-answer` / `--with-queries` include them explicitly (the body may be large or sensitive; `body_stored: false` means a hash-only run).
 - Rates describe only the configured questions, providers, models, stages, settings, and observed runs. Always retain denominators: `n = 0` means “not measured,” not 0% visibility. Do not present samples as rankings, benchmarks, causal evidence, or guaranteed provider behavior. Mention `mixed_conditions` and other comparability warnings rather than collapsing incompatible groups.
 - A recorded failure and citation observability are separate; an answer without observable citation metadata is not proof that a provider searched and rejected the site.
 
@@ -71,6 +71,7 @@ aicm compare --period 30d --baseline previous
 aicm trends --interval weekly --period 90d
 aicm verify
 aicm export --format jsonl --out export.jsonl
+aicm show --run 1
 ```
 
 `init` writes configuration/database state. Confirm paths and existing files before using it. See `aicm --help` and `docs/cli-reference.md` for exact flags and exit codes.

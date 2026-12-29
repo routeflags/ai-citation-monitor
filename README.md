@@ -181,6 +181,9 @@ stages:
 runs per question. Both stages contain every question you entered. Replacing the
 set later upserts questions; questions already stored but absent from the new
 set stay active, and init warns about them (`aicm run` still plans them).
+`aicm questions import --prune` deactivates the missing questions without deleting
+them (past runs still reference them); `aicm questions deactivate <id>` /
+`activate <id>` and `aicm questions list --all` manage the active flag.
 
 `aicm questions import --file questions.yml --check` validates the file and writes nothing: the stage nesting (`smoke` ⊆ `initial` ⊆ `regular` when present), `runs_per_question` (1–5), and the round-trip count per stage. Drop `--check` to store the set; `aicm questions list` shows what is stored.
 
@@ -224,7 +227,7 @@ aicm run --provider openai --model YOUR_SUPPORTED_MODEL \
   --stage smoke --repeat 1 --dry-run
 ```
 
-`--dry-run` does not call a provider or require an API key. The tool does not calculate a monetary quote; check provider pricing separately.
+`--dry-run` does not call a provider or require an API key. The tool does not calculate a monetary quote; check provider pricing separately. `--stage` is a recorded label, not a question filter: use `--question-id Q01,Q02` to plan specific active questions (and `--limit` applies after that selection).
 
 ### 3. Run a measurement
 
@@ -311,13 +314,14 @@ This is a single small sample, not evidence that changing a question causes more
 | Command | Purpose |
 |---|---|
 | `aicm init` | Initialize project configuration, SQLite storage, optionally the first question set and `.env` keys |
-| `aicm questions add\|list\|import` | Manage and version questions |
+| `aicm questions add\|list\|import\|deactivate\|activate` | Manage and version questions |
 | `aicm run` | Execute, preview, and record provider calls |
 | `aicm report` | Generate a Markdown report |
 | `aicm compare` | Compare periods under recorded conditions |
 | `aicm trends` | Display daily, weekly, or monthly trends |
 | `aicm competitors add\|list\|remove` | Manage competitor domains |
-| `aicm export` | Export CSV, JSON, or JSONL |
+| `aicm export` | Export CSV, JSON, or JSONL (answer text and search queries only with `--with-answer` / `--with-queries`) |
+| `aicm show` | Show one recorded run with its answer, search queries, citations, and usage |
 | `aicm verify` | Check stored evidence and referential integrity |
 | `aicm version` | Display build and provider API information |
 
@@ -338,7 +342,7 @@ These observations verify specific response shapes, **not universal model suppor
 ## Privacy, reliability, and cost
 
 - **Local-first:** SQLite is the source of truth; no hosted backend or external database is required.
-- **Evidence retention:** full mode stores answer text and provider JSON for later inspection, with credential redaction. Use `aicm run --store hash-only` or `store_answer_body = false` to omit those bodies; it preserves aggregate metrics but limits later reinspection.
+- **Evidence retention:** full mode stores answer text and provider JSON for later inspection, with credential redaction. Use `aicm run --store hash-only` or `store_answer_body = false` to omit those bodies; it preserves aggregate metrics but limits later reinspection. Default exports carry only the answer hash; `aicm show --run <id>` or `aicm export --with-answer` / `--with-queries` include the stored answer text and search queries explicitly.
 - **Resumable:** previously recorded question/provider/model/repeat/stage/session conditions are skipped on rerun. This includes recorded failures; use a **new `--session`** after fixing a failure if you want to retry it.
 - **Explicit spending:** interactive runs require confirmation; non-interactive real runs require `--yes`. Retries at the HTTP level may still incur provider charges.
 - **No ranking promises:** citation rates depend on question selection, geography/language settings, provider behavior, model versions, and the observation period.

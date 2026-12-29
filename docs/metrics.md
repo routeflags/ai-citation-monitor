@@ -66,7 +66,10 @@ Details that matter:
 - **Coverage's denominator is the questions that have a judgeable answer**, not the
   number of questions in the set and not the number of runs. Questions with only
   failed or `unknown` answers are listed separately, and questions with no run at
-  all are listed as "not measured".
+  all are listed as "not measured". The list of questions with no run is the active
+  question set (`questions.active`): deactivating a question stops new runs and
+  removes it from that list, but its recorded runs still count in every rate above
+  (D30).
 
 ## Publication destinations
 
