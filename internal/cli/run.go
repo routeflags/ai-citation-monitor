@@ -38,6 +38,7 @@ type runOptions struct {
 	limit         int
 	session       string
 	store         string
+	questionIDs   []string
 }
 
 func (a *App) runCommand() *cobra.Command {
@@ -52,7 +53,12 @@ whether it succeeded, failed or was cancelled. A call whose conditions are
 already recorded (same question version, provider, model, repeat, stage and
 session) is skipped, so a resumed run never pays twice.
 
---dry-run prints the plan and the checks without touching the network.`,
+--dry-run prints the plan and the checks without touching the network.
+
+--question-id selects specific stored questions (for example Q01,Q02). --stage
+is a label recorded with the run, not a filter; the stage membership lives in
+the YAML question set, not in the database. --limit takes the first N questions
+of the selected set in question_key order.`,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return a.runMeasure(cmd, opts)
 		},
@@ -62,14 +68,15 @@ session) is skipped, so a resumed run never pays twice.
 	flags.StringVar(&opts.providerAlias, "source", "", "alias of --provider")
 	flags.StringVar(&opts.model, "model", "", "model name (overrides the per-provider config; models are never invented)")
 	flags.IntVar(&opts.repeat, "repeat", 1, "repeats per question (smoke=1, initial=3, regular=5)")
-	flags.StringVar(&opts.stage, "stage", "", "stage label recorded with the run (smoke / initial / regular)")
+	flags.StringVar(&opts.stage, "stage", "", "stage label recorded with the run (smoke / initial / regular); it does not select questions")
 	flags.IntVar(&opts.concurrency, "concurrency", 0, "parallel calls (default from the config)")
 	flags.IntVar(&opts.rpm, "rpm", 0, "requests per minute per provider (default from the config)")
 	flags.BoolVar(&opts.dryRun, "dry-run", false, "print the plan and stop; never touches the network")
 	flags.BoolVar(&opts.yes, "yes", false, "do not ask for confirmation")
-	flags.IntVar(&opts.limit, "limit", 0, "measure only the first N questions (trial runs)")
+	flags.IntVar(&opts.limit, "limit", 0, "measure only the first N questions (in question_key order, after --question-id)")
 	flags.StringVar(&opts.session, "session", "", "resume window label (default: today in JST)")
 	flags.StringVar(&opts.store, "store", "", "what to keep in the database: full (answer text + raw JSON) or hash-only (answer hash only; default from store_answer_body)")
+	flags.StringSliceVar(&opts.questionIDs, "question-id", nil, "measure only these question ids (comma separated; repeatable)")
 	return cmd
 }
 
@@ -104,6 +111,10 @@ func (a *App) runMeasure(cmd *cobra.Command, opts runOptions) error {
 	}
 	defer db.Close()
 	questions, err := loadQuestions(ctx, db, project.ID)
+	if err != nil {
+		return err
+	}
+	questions, err = selectRunQuestions(questions, opts.questionIDs, cmd.Flags().Changed("question-id"))
 	if err != nil {
 		return err
 	}
