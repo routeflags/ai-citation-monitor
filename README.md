@@ -10,12 +10,25 @@
 
 <sub>The image is an illustration; the numbers in it are not a measurement.</sub>
 
-AI Citation Monitor is an open-source, Go-based CLI for measuring **GEO (Generative Engine Optimization)** and **AEO (Answer Engine Optimization)** outcomes. It runs a versioned set of questions against search-enabled AI APIs, stores citation evidence in SQLite, and reports visibility, competitor comparisons, and changes over time.
+AI Citation Monitor is an open-source, Go-based CLI for measuring **GEO (Generative Engine Optimization)**, **AEO (Answer Engine Optimization)** and **LLMO (Large Language Model Optimization)** outcomes. It runs a versioned set of questions against search-enabled AI APIs, stores citation evidence in SQLite, and reports visibility, competitor comparisons, and changes over time.
 
 [日本語](README.ja.md) · [Free diagnosis](https://docs.google.com/forms/d/e/1FAIpQLSdrRx7DsRy71qEi0jacw_cmLV_hH2Fd_TL22KZT7IpZzG7CDQ/viewform) · [CLI reference](docs/cli-reference.md) · [Metrics](docs/metrics.md) · [Providers](docs/providers.md)
 
 > [!IMPORTANT]
 > **These are sample-based observations, not overall AI search rankings.** Results describe the configured questions, providers, models, stages, and runs only. They do not represent every user's ChatGPT, Gemini, or Claude experience. The same disclaimer is mandatory in generated reports.
+
+## Free LLMO diagnosis and consultation
+
+**See how a site earns citations in AI answers, with a free LLMO diagnosis.** We measure the
+site with this tool (`aicm`) and return the result — citation rates, brand mentions, and the
+questions behind them. Requests for a diagnosis, and questions about designing the measurement
+or reading the rates, go through the [contact form](https://docs.google.com/forms/d/e/1FAIpQLSdrRx7DsRy71qEi0jacw_cmLV_hH2Fd_TL22KZT7IpZzG7CDQ/viewform);
+write the site's URL in the `内容` (details) field. Allow about a week.
+
+Issues are public — please do not use them for a consultation or a diagnosis request.
+
+`aicm` itself is free and open source (Apache-2.0). A live measurement uses your own provider
+API keys, and provider pricing applies.
 
 ## Why use it?
 
@@ -361,21 +374,12 @@ Perplexity, and Grok. It does not include a web UI, server, or scheduler.
 - [Changelog](CHANGELOG.md) — release notes
 - [Phase 1 decisions (Japanese)](documents/decisions/)
 
-## Free LLMO diagnosis
-
-We run a free LLMO diagnosis: we measure your site with this tool and return the result.
-Requests go through the [contact form](https://docs.google.com/forms/d/e/1FAIpQLSdrRx7DsRy71qEi0jacw_cmLV_hH2Fd_TL22KZT7IpZzG7CDQ/viewform);
-write the site's URL in the `内容` (details) field. Allow about a week.
-Issues are public — please do not use them for a consultation.
-
 ## Support
 
 - **Bug reports and feature requests:** open an issue with the template.
 - **Security problems:** follow [SECURITY.md](SECURITY.md).
 
-`aicm` is maintained by ROUTE FLAGS Co., Ltd. (株式会社旗指物). The tool is free and open
-source (Apache-2.0); a live measurement uses your own provider API keys, and provider pricing
-applies.
+`aicm` is maintained by ROUTE FLAGS Co., Ltd. (株式会社旗指物).
 
 ## AI agent guidance
 
