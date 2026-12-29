@@ -6,9 +6,10 @@ Changes are judged against that first.
 
 ## Before you start
 
-- **Bug reports and questions**: open an issue with the template. For a wrong
-  number, include the database row (or the exported JSONL line) that produced it,
-  plus the command you ran.
+- **Bug reports and questions about how aicm counts**: open an issue with the
+  template. For a wrong number, include the database row (or the exported JSONL
+  line) that produced it, plus the command you ran. For the free LLMO diagnosis
+  or a consultation, use the [contact form](https://docs.google.com/forms/d/e/1FAIpQLSdrRx7DsRy71qEi0jacw_cmLV_hH2Fd_TL22KZT7IpZzG7CDQ/viewform).
 - **Security problems**: do not open an issue. Follow [SECURITY.md](SECURITY.md).
 
 ## Setting up

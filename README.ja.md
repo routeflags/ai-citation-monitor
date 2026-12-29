@@ -8,7 +8,7 @@
 
 AI Citation Monitor は、**GEO（Generative Engine Optimization）**と**AEO（Answer Engine Optimization）**の成果を計測する、Go製のオープンソースCLIです。バージョン管理された質問セットを検索機能付きAI APIに送信し、引用の証拠をSQLiteに保存。自社・競合の引用状況や期間別トレンドを分析します。
 
-[English](README.md) · [CLIリファレンス](docs/cli-reference.md) · [指標定義](docs/metrics.md) · [プロバイダー仕様](docs/providers.md)
+[English](README.md) · [無料診断](https://docs.google.com/forms/d/e/1FAIpQLSdrRx7DsRy71qEi0jacw_cmLV_hH2Fd_TL22KZT7IpZzG7CDQ/viewform) · [CLIリファレンス](docs/cli-reference.md) · [指標定義](docs/metrics.md) · [プロバイダー仕様](docs/providers.md)
 
 > [!IMPORTANT]
 > **計測結果は標本の観測値であり、AI検索全体の順位ではありません。** 指標が表すのは、設定した質問・プロバイダー・モデル・ステージ・実行回数の範囲だけです。一般ユーザーが利用するChatGPT・Gemini・Claudeのすべての回答を代表するものではありません。生成レポートには、この制約についての注意書きが必ず表示されます。
@@ -320,6 +320,17 @@ Phase 1 は **CLI専用**で、OpenAI・Gemini・Anthropic・Perplexity・Grok�
 - [コントリビューション](CONTRIBUTING.md)と[セキュリティ](SECURITY.md)
 - [変更履歴](CHANGELOG.md) — リリースノート
 - [Phase 1 決定記録](documents/decisions/)
+
+## LLMO 診断（無料）
+
+無料の LLMO 診断を行っています。このツール（`aicm`）で計測した結果をお返しします。ご依頼は[お問い合わせフォーム](https://docs.google.com/forms/d/e/1FAIpQLSdrRx7DsRy71qEi0jacw_cmLV_hH2Fd_TL22KZT7IpZzG7CDQ/viewform) で承っています。診断したいサイトの URL を「内容」に書いてください。目安は 1 週間です。Issue は公開の場なので、ご相談は Issue に書かないでください。
+
+## サポート
+
+- **不具合・機能の要望：** テンプレートから Issue を立ててください。
+- **セキュリティの問題：** [SECURITY.md](SECURITY.md) に従ってください。
+
+`aicm` は株式会社旗指物が公開しています。このツールは無料のオープンソース（Apache-2.0）です。実際の計測は自分の API キーで行い、プロバイダーの API 利用料がかかります。
 
 ## Philosophy
 

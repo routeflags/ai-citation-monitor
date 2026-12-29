@@ -3,6 +3,9 @@ contact_links:
   - name: Security problem
     url: https://github.com/routeflags/ai-citation-monitor/security/advisories/new
     about: Report a leaked credential or a falsifiable record privately, not in an issue.
+  - name: Free LLMO diagnosis and consultation
+    url: https://docs.google.com/forms/d/e/1FAIpQLSdrRx7DsRy71qEi0jacw_cmLV_hH2Fd_TL22KZT7IpZzG7CDQ/viewform
+    about: Free LLMO diagnosis (measured with this tool), question-set design, reading the rates, or adopting aicm — not a public issue.
   - name: How the numbers are defined
     url: https://github.com/routeflags/ai-citation-monitor/blob/main/docs/metrics.md
     about: Numerator, denominator and the rules every rate follows.
