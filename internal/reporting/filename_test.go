@@ -51,3 +51,43 @@ func TestFileNameIsPortable(t *testing.T) {
 		t.Fatalf("file name %q contains a path separator or colon", name)
 	}
 }
+
+// issue #22: a report that aggregated two question sets named only one of them.
+// The name now lists every hash it holds, so the name and the contents agree (D32).
+func TestFileNameListsEveryQuestionSetHash(t *testing.T) {
+	period := analysis.Period{Label: "2026-12-01:2026-12-30"}
+	single := conditions("openai", "gpt-6.1-sol", "smoke")
+	mixed := conditions("openai", "gpt-6.1-sol", "smoke")
+	mixed.QuestionSetSHA256s = []string{"2eee65141222aabb", "bc35338185f5ccdd"}
+
+	if want := "qs-2eee65141222"; !strings.Contains(FileName(period, single), want) {
+		t.Errorf("a single set keeps the twelve-character hash: %s", FileName(period, single))
+	}
+	name := FileName(period, mixed)
+	for _, want := range []string{"2eee65141222", "bc35338185f5"} {
+		if !strings.Contains(name, want) {
+			t.Errorf("file name %q does not name the aggregated hash %s", name, want)
+		}
+	}
+	if name == FileName(period, single) {
+		t.Errorf("a mixed report and a single-set report shared the name %q", name)
+	}
+}
+
+// A run that recorded no question set is not the named set either, so it is named
+// in the file name instead of being folded into the hash (D24 counts the empty
+// value as a value of its own).
+func TestFileNameNamesRunsWithoutAQuestionSet(t *testing.T) {
+	period := analysis.Period{Label: "2026-12-01:2026-12-30"}
+	partial := conditions("openai", "gpt-6.1-sol", "smoke")
+	partial.QuestionSetUnrecorded = true
+	if name := FileName(period, partial); !strings.Contains(name, "qs-2eee65141222+unrecorded") {
+		t.Errorf("file name %q must name the runs without a set", name)
+	}
+
+	onlyUnrecorded := analysis.Conditions{Providers: []string{"openai"}, Models: []string{"gpt-6.1-sol"}}
+	onlyUnrecorded.QuestionSetUnrecorded = true
+	if name := FileName(period, onlyUnrecorded); !strings.Contains(name, "qs-unrecorded") {
+		t.Errorf("file name %q must name the unrecorded condition", name)
+	}
+}

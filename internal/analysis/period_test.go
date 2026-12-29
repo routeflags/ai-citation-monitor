@@ -118,3 +118,32 @@ func TestQuestionSetHashesSkipsEmptyAndDuplicates(t *testing.T) {
 		t.Fatalf("questionSetHashes = %v, want %v", got, want)
 	}
 }
+
+// A run that named no question set was not measured with the set the other runs
+// name, so the conditions record it (D24 counts the empty value as a value of its
+// own; D32 keeps it out of the file name's single-hash form).
+func TestConditionsRecordRunsWithoutAQuestionSet(t *testing.T) {
+	cases := []struct {
+		name       string
+		runs       []sqlite.Run
+		unrecorded bool
+		hashes     []string
+	}{
+		{name: "all recorded", runs: []sqlite.Run{runWithQuestionSet(1, "sha-a")}, hashes: []string{"sha-a"}},
+		{name: "one unrecorded", runs: []sqlite.Run{runWithQuestionSet(1, "sha-a"), runWithQuestionSet(2, "")},
+			unrecorded: true, hashes: []string{"sha-a"}},
+		{name: "none recorded", runs: []sqlite.Run{runWithQuestionSet(1, "")}, unrecorded: true, hashes: []string{}},
+		{name: "no runs", runs: nil, hashes: []string{}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			conditions := buildConditions(tc.runs)
+			if conditions.QuestionSetUnrecorded != tc.unrecorded {
+				t.Errorf("question_set_unrecorded = %v, want %v", conditions.QuestionSetUnrecorded, tc.unrecorded)
+			}
+			if !reflect.DeepEqual(conditions.QuestionSetSHA256s, tc.hashes) {
+				t.Errorf("question_set_sha256s = %v, want %v", conditions.QuestionSetSHA256s, tc.hashes)
+			}
+		})
+	}
+}

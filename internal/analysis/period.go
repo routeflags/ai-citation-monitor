@@ -126,6 +126,12 @@ type Conditions struct {
 	ToolVersions        []string `json:"tool_versions"`
 	QuestionSetVersions []string `json:"question_set_versions"`
 	QuestionSetSHA256s  []string `json:"question_set_sha256s"`
+	// QuestionSetUnrecorded is true when at least one run in the period named no
+	// question set hash. Such a run was not measured with the set the other runs
+	// name, so a report that mixes it with a named set is not that set alone
+	// (D24 counts the empty value as a value of its own; D32 keeps it out of the
+	// file name's single-hash form).
+	QuestionSetUnrecorded bool `json:"question_set_unrecorded"`
 	// BrandTermsStatuses are the brand_terms_status values recorded for the question
 	// sets behind the runs of the period, deduplicated and normalised to proposed /
 	// confirmed / not_declared. Empty when the period recorded no runs at all.
@@ -234,6 +240,7 @@ func buildConditions(runs []sqlite.Run) Conditions {
 	tools := map[string]bool{}
 	sets := map[string]bool{}
 	shas := map[string]bool{}
+	unrecordedSet := false
 	methods := map[string]bool{}
 	searchEnabled := true
 	first, last := "", ""
@@ -250,6 +257,8 @@ func buildConditions(runs []sqlite.Run) Conditions {
 		}
 		if run.QuestionSetSHA256 != "" {
 			shas[run.QuestionSetSHA256] = true
+		} else {
+			unrecordedSet = true
 		}
 		methods[run.MeasurementMethod] = true
 		if !run.SearchEnabled {
@@ -263,17 +272,18 @@ func buildConditions(runs []sqlite.Run) Conditions {
 		}
 	}
 	return Conditions{
-		Providers:           sortedKeys(providers),
-		Models:              sortedKeys(models),
-		Stages:              sortedKeys(stages),
-		EndpointVersions:    sortedKeys(endpoints),
-		ToolVersions:        sortedKeys(tools),
-		QuestionSetVersions: sortedKeys(sets),
-		QuestionSetSHA256s:  sortedKeys(shas),
-		MeasurementMethods:  sortedKeys(methods),
-		SearchEnabled:       searchEnabled && len(runs) > 0,
-		ObservedFirst:       first,
-		ObservedLast:        last,
+		Providers:             sortedKeys(providers),
+		Models:                sortedKeys(models),
+		Stages:                sortedKeys(stages),
+		EndpointVersions:      sortedKeys(endpoints),
+		ToolVersions:          sortedKeys(tools),
+		QuestionSetVersions:   sortedKeys(sets),
+		QuestionSetSHA256s:    sortedKeys(shas),
+		QuestionSetUnrecorded: unrecordedSet,
+		MeasurementMethods:    sortedKeys(methods),
+		SearchEnabled:         searchEnabled && len(runs) > 0,
+		ObservedFirst:         first,
+		ObservedLast:          last,
 	}
 }
 
