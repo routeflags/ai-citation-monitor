@@ -14,12 +14,14 @@ import (
 )
 
 type exportOptions struct {
-	format   string
-	out      string
-	period   string
-	provider string
-	model    string
-	stage    string
+	format      string
+	out         string
+	period      string
+	provider    string
+	model       string
+	stage       string
+	withAnswer  bool
+	withQueries bool
 }
 
 func (a *App) exportCommand() *cobra.Command {
@@ -31,7 +33,14 @@ func (a *App) exportCommand() *cobra.Command {
 
 CSV is one flat row per run, JSONL is one object per run (with its citations),
 JSON is one document with metadata. The database stays the source of truth:
-an export can always be regenerated.`,
+an export can always be regenerated.
+
+By default the export carries the answer hash, not the answer text or the
+search queries. Pass --with-answer and/or --with-queries to include them: the
+answer body is large and may contain private or sensitive text, so it stays
+out unless asked for. body_stored says whether the body was kept (a hash-only
+run has no text). In CSV the extra columns are appended at the end; search
+queries are one JSON array cell.`,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return a.runExport(cmd.Context(), opts)
 		},
@@ -43,6 +52,8 @@ an export can always be regenerated.`,
 	flags.StringVar(&opts.provider, "provider", "", "only this provider")
 	flags.StringVar(&opts.model, "model", "", "only this model")
 	flags.StringVar(&opts.stage, "stage", "", "only this stage")
+	flags.BoolVar(&opts.withAnswer, "with-answer", false, "include the stored answer text (default: omit; may be large or sensitive)")
+	flags.BoolVar(&opts.withQueries, "with-queries", false, "include the search queries the model sent (from the stored raw response; default: omit)")
 	return cmd
 }
 
@@ -109,7 +120,13 @@ func (a *App) loadExport(ctx context.Context, db *sqlite.DB, opts exportOptions)
 	if err != nil {
 		return analysis.Period{}, nil, failf(ExitConfig, "db_unavailable", "%v", err)
 	}
-	return period, export.BuildRows(runs, responses, citations), nil
+	buildOptions := export.BuildOptions{
+		WithAnswer: opts.withAnswer, WithQueries: opts.withQueries,
+	}
+	if opts.withQueries {
+		buildOptions.Queries = searchQueriesByRun(runs, responses)
+	}
+	return period, export.BuildRows(runs, responses, citations, buildOptions), nil
 }
 
 // exportWriter is the destination: a file when --out names one, stdout otherwise.
@@ -130,9 +147,10 @@ func (a *App) exportWriter(path string) (*bufio.Writer, func(), error) {
 // error, not a write failure.
 func writeExport(writer *bufio.Writer, opts exportOptions, period analysis.Period, rows []export.Row) error {
 	var err error
+	buildOptions := export.BuildOptions{WithAnswer: opts.withAnswer, WithQueries: opts.withQueries}
 	switch opts.format {
 	case "csv":
-		err = export.WriteCSV(writer, rows)
+		err = export.WriteCSV(writer, rows, buildOptions)
 	case "jsonl":
 		err = export.WriteJSONL(writer, rows)
 	case "json":

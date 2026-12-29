@@ -43,7 +43,7 @@ const openAICited = `{
   "status": "completed",
   "output_text": "Example runs the glossary. Rival also has a page.",
   "output": [
-    {"type": "web_search_call", "id": "ws_1", "status": "completed"},
+    {"type": "web_search_call", "id": "ws_1", "status": "completed", "action": {"type": "search", "queries": ["example glossary"]}},
     {"type": "message", "role": "assistant", "content": [
       {"type": "output_text", "text": "Example runs the glossary.", "annotations": [
         {"type": "url_citation", "url": "https://example.shop/guide", "title": "guide"},

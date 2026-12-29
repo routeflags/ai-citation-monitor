@@ -123,6 +123,7 @@ are not every user's answer. Every report says so.
 		a.compareCommand(),
 		a.trendsCommand(),
 		a.exportCommand(),
+		a.showCommand(),
 		a.verifyCommand(),
 		a.versionCommand(),
 	)

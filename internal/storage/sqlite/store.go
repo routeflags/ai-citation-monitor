@@ -472,6 +472,7 @@ func boolInt(value bool) int {
 
 // RunFilter narrows a run query. StartUTC is inclusive, EndUTC exclusive.
 type RunFilter struct {
+	RunID    int64
 	StartUTC string
 	EndUTC   string
 	Provider string
@@ -488,7 +489,7 @@ func (d *DB) Runs(ctx context.Context, filter RunFilter) ([]Run, error) {
 		       r.measurement_method, r.stage, r.question_set_version, r.question_set_sha256,
 		       r.plan_key, r.session, r.started_at_utc, r.completed_at_utc, r.status,
 		       r.citation_observability, r.cited_own, r.citation_count, r.brand_mentioned,
-		r.tool_version, resp.input_tokens, resp.output_tokens, u.tool_calls
+		r.tool_version, resp.input_tokens, resp.output_tokens, u.total_tokens, u.tool_calls
 		FROM runs r
 		JOIN questions q ON q.id = r.question_id
 		LEFT JOIN question_versions qv ON qv.question_id = r.question_id AND qv.version = r.question_version
@@ -496,6 +497,10 @@ func (d *DB) Runs(ctx context.Context, filter RunFilter) ([]Run, error) {
 		LEFT JOIN usage_records u ON u.run_id = r.id
 		WHERE 1 = 1`
 	args := []any{}
+	if filter.RunID > 0 {
+		sqlText += ` AND r.id = ?`
+		args = append(args, filter.RunID)
+	}
 	if filter.StartUTC != "" {
 		sqlText += ` AND r.started_at_utc >= ?`
 		args = append(args, filter.StartUTC)
@@ -527,7 +532,7 @@ func (d *DB) Runs(ctx context.Context, filter RunFilter) ([]Run, error) {
 	for rows.Next() {
 		var run Run
 		var searchEnabled, citedOwn, brandMentioned int
-		var inputTokens, outputTokens, toolCalls sql.NullInt64
+		var inputTokens, outputTokens, totalTokens, toolCalls sql.NullInt64
 		if err := rows.Scan(
 			&run.ID, &run.ProjectID, &run.QuestionID, &run.QuestionKey, &run.QuestionVersion,
 			&run.QuestionText, &run.Category, &run.RepeatIndex,
@@ -535,7 +540,7 @@ func (d *DB) Runs(ctx context.Context, filter RunFilter) ([]Run, error) {
 			&run.MeasurementMethod, &run.Stage, &run.QuestionSetVersion, &run.QuestionSetSHA256,
 			&run.PlanKey, &run.Session, &run.StartedAtUTC, &run.CompletedAtUTC, &run.Status,
 			&run.CitationObservability, &citedOwn, &run.CitationCount, &brandMentioned,
-			&run.ToolVersion, &inputTokens, &outputTokens, &toolCalls,
+			&run.ToolVersion, &inputTokens, &outputTokens, &totalTokens, &toolCalls,
 		); err != nil {
 			return nil, err
 		}
@@ -544,6 +549,7 @@ func (d *DB) Runs(ctx context.Context, filter RunFilter) ([]Run, error) {
 		run.BrandMentioned = brandMentioned == 1
 		run.InputTokens = nullInt(inputTokens)
 		run.OutputTokens = nullInt(outputTokens)
+		run.TotalTokens = nullInt(totalTokens)
 		run.ToolCalls = nullInt(toolCalls)
 		runs = append(runs, run)
 	}

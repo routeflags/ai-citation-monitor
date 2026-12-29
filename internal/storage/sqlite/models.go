@@ -56,6 +56,7 @@ type Run struct {
 	ToolVersion           string
 	InputTokens           *int
 	OutputTokens          *int
+	TotalTokens           *int
 	ToolCalls             *int
 }
 
