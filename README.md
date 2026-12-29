@@ -27,9 +27,6 @@ write the site's URL in the `内容` (details) field. Allow about a week.
 
 Issues are public — please do not use them for a consultation or a diagnosis request.
 
-`aicm` itself is free and open source (Apache-2.0). A live measurement uses your own provider
-API keys, and provider pricing applies.
-
 ## Why use it?
 
 Traditional SEO analytics cannot directly tell you whether a particular AI answer cited your website. `aicm` makes that question testable and auditable:
@@ -357,6 +354,7 @@ These observations verify specific response shapes, **not universal model suppor
 - **Local-first:** SQLite is the source of truth; no hosted backend or external database is required.
 - **Evidence retention:** full mode stores answer text and provider JSON for later inspection, with credential redaction. Use `aicm run --store hash-only` or `store_answer_body = false` to omit those bodies; it preserves aggregate metrics but limits later reinspection. Default exports carry only the answer hash; `aicm show --run <id>` or `aicm export --with-answer` / `--with-queries` include the stored answer text and search queries explicitly.
 - **Resumable:** previously recorded question/provider/model/repeat/stage/session conditions are skipped on rerun. This includes recorded failures; use a **new `--session`** after fixing a failure if you want to retry it.
+- **Free and open source:** `aicm` is free and open source (Apache-2.0). A live measurement uses your own provider API keys, and provider pricing applies.
 - **Explicit spending:** interactive runs require confirmation; non-interactive real runs require `--yes`. Retries at the HTTP level may still incur provider charges.
 - **No ranking promises:** citation rates depend on question selection, geography/language settings, provider behavior, model versions, and the observation period.
 
