@@ -1,4 +1,4 @@
-# AI Citation Monitor（`aicm`）
+# AI Citation Monitor（`aicm`）— 無料の LLMO / GEO / AEO 引用率計測ツール
 
 ![AI Citation Monitor：CLI のタイトルカードと、引用率・ブランド言及・競合比較・トレンドの指標](docs/assets/hero.png)
 
