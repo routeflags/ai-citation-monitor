@@ -222,6 +222,13 @@ of each bucket with the previous bucket's on the same three fields and withholds
 delta when they differ (`conditions_differ`); each bucket also carries its `identities`
 and `mixed_conditions` in `trends --json` (D27).
 
+Because the group key stays `provider x model x stage`, reading one question set on
+its own is a narrowing, not a new grouping: `report`, `compare` and `trends` filter
+the runs in SQL by `question_set_version` or `question_set_sha256` (the full hash,
+or a prefix that identifies one recorded hash) before they group them. The report
+file name lists every question set hash the report aggregated, so a name and its
+contents always describe the same conditions (D32).
+
 ## Integrity
 
 `aicm verify` checks the database against itself, because the answer text and the

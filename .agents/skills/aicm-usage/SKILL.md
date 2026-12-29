@@ -47,7 +47,7 @@ For automation, pass the site flags and make the question half explicit: `--ques
    aicm verify
    ```
 
-   Use `aicm compare` or `aicm trends` only with comparable measurement conditions. Keep provider/model/stage consistent when evaluating changes.
+   Use `aicm compare` or `aicm trends` only with comparable measurement conditions. Keep provider/model/stage consistent when evaluating changes. When one stage carries more than one question set (the set was updated and the stage reused), narrow to one set with `aicm report --question-set-version VERSION` or `--question-set-sha256 HASH` (`compare` and `trends` take the same flags); the twelve-character hash a report name prints is enough.
 
 ## Data, retries, and interpretation
 

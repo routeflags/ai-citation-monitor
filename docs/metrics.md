@@ -227,6 +227,24 @@ the set the other runs name.
 This is the same identity `aicm compare` uses to refuse a delta between periods
 (`api_endpoint_version`, `question_set_sha256`, `tool_version`).
 
+### Reading one question set on its own
+
+The group key does not change, so the way to read one question set is to narrow
+the runs: `aicm report`, `aicm compare` and `aicm trends` take
+`--question-set-version` or `--question-set-sha256` (the full hash, or a prefix
+that identifies one recorded hash). The filter is applied in the query that reads
+the runs, next to the period and the provider / model / stage filters, so the
+denominator of every rate is the runs of that set alone and `mixed_conditions` no
+longer lists the set. The two flags are ANDed; a prefix that matches two recorded
+hashes stops the command (exit 2) instead of reporting another set.
+
+The report file name follows the same rule: it names every question set hash the
+report aggregated (`qs-<hash>+<hash>`), and `unrecorded` for runs that recorded no
+set, so a name carries a single hash only when that set is all the report holds.
+Putting the question set into the group key instead would split a model's series
+and remove the `conditions differ` explanation `compare` gives, which is what D24
+and D27 already decided against.
+
 ## Comparing periods
 
 `aicm compare` aligns two periods on the group key and refuses to subtract when the

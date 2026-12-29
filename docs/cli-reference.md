@@ -99,7 +99,7 @@ Reasons are stable strings: `config_incomplete`, `config_invalid`, `auth_missing
 `model_missing`, `questions_missing`,
 `api_failure`, `partial_failure`, `evidence_inconsistent`, `question_set_invalid`,
 `question_file_exists`, `question_file_conflict`, `question_write_failed`,
-`question_not_found`, `run_not_found`,
+`question_not_found`, `run_not_found`, `question_set_ambiguous`,
 `set_version_required`, `dotenv_write_failed`, `period_invalid`, `usage`.
 
 ## init
@@ -315,6 +315,7 @@ note:      2 of the recorded calls failed and are not resent in this session; pa
 
 ```
 aicm report [--period 30d|A:B|YYYY-MM-DD|all] [--provider P] [--model M] [--stage S]
+            [--question-set-version V] [--question-set-sha256 HASH]
             [--compare previous|A:B] [--out DIR] [--stdout]
 ```
 
@@ -325,9 +326,27 @@ different conditions never overwrite each other:
 report-2026-11-12_2026-11-12-openai-gpt-6-luna-smoke-qs-2eee65141222.md
 ```
 
+The `qs-` part names every question set hash the report aggregated. A report that
+mixes two sets lists both (`qs-2eee65141222+bc35338185f5`) instead of naming one of
+them, and a run that recorded no question set contributes `unrecorded`
+(`qs-2eee65141222+unrecorded`). A single-set report keeps the one hash, so its name
+is unchanged (D32).
+
 The report language is `[report] language` (`en` default, `ja`). Rates always
 carry `n`; `n = 0` prints `— (not measured)`. Without `--stdout` the file is written
 to `report_dir` (default `reports/`).
+
+`--question-set-version` matches the version label recorded on the runs.
+`--question-set-sha256` takes the full hash or a prefix that identifies one
+recorded hash (8 hexadecimal characters or more, case insensitive) — the twelve
+characters a report name and the conditions table print are enough. The two flags
+are ANDed and narrow where `--provider` / `--model` / `--stage` narrow: the runs
+are filtered in SQL before grouping, so the rates describe that question set alone
+and `mixed_conditions` no longer lists the set. A filter that matches no recorded
+run gives the same "no runs" report any other filter gives. A prefix that matches
+two recorded hashes exits 2 (`question_set_ambiguous`) with the candidates, rather
+than reporting another set; a value that cannot be a hash exits 2 (`usage`). The
+group key stays `provider x model x stage` (`docs/metrics.md`).
 
 `--json` writes `{period, groups, totals, conditions, publication_destinations}`.
 The top-level `publication_destinations` is the configured aggregation contract;
@@ -338,7 +357,10 @@ rows (counted per host), its `publication_destinations` rows (see below), and
 `mixed_conditions`: the measurement conditions that differ inside the group. An empty
 list means the group is one measurement. When it is not empty, the Markdown report
 prints the same fields under **Conditions** and says the rate is an average over them,
-not one measurement (`docs/metrics.md`).
+not one measurement; when a question set is what differs, it also names
+`--question-set-version` / `--question-set-sha256` as the way to read one set
+(`docs/metrics.md`). `conditions` also carries `question_set_unrecorded`: true when
+at least one run recorded no question set hash.
 
 ### Publication destinations
 
@@ -380,12 +402,18 @@ publishing there. See [metric definitions](metrics.md#publication-destinations).
 
 ```
 aicm compare [--period 30d] [--baseline previous|A:B] [--provider P] [--model M]
-             [--stage S] [--comparable-only]
+             [--stage S] [--question-set-version V] [--question-set-sha256 HASH]
+             [--comparable-only]
 ```
 
 One row per group: citation rate and brand mention rate in both periods, the
 difference in percentage points, and a note when the numbers are not comparable
 (different conditions, different `n`, or one side unmeasured).
+
+`--question-set-version` / `--question-set-sha256` narrow both periods to one
+question set (same rules as `report`), so a stage reassigned to a new set can still
+be compared with its own past while the unfiltered row keeps saying `conditions
+differ`.
 
 The delta is the difference between the two rates the table prints, to the tenth:
 `81.2% - 20.0%` is `+61.2pt`, so subtracting the rows gives the delta column. In
@@ -397,6 +425,7 @@ finer precision than the text.
 
 ```
 aicm trends [--interval daily|weekly|monthly] [--period 90d] [--provider P] [--model M] [--stage S]
+            [--question-set-version V] [--question-set-sha256 HASH]
 ```
 
 One table per group. Buckets are JST. The first bucket says `— (no history)`.
@@ -406,6 +435,10 @@ same percentage points over a different sample size are not the same comparison.
 bucket with no measurement (`n = 0`) prints no delta at all. The delta has the same
 unit and precision as `compare`: tenths of a point, the difference between the two
 rates the table prints.
+
+`--question-set-version` / `--question-set-sha256` narrow every bucket to one
+question set (same rules as `report`), so each bucket's `identities` names that one
+set and a set change inside the period is no longer a `conditions_differ` boundary.
 
 When a bucket's measurement conditions differ from the previous bucket's
 (`api_endpoint_version`, `question_set_sha256` or `tool_version`), the delta is not

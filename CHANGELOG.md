@@ -34,9 +34,29 @@ All notable changes to this project are documented here. The format follows
   openai/grok `web_search_call.action.queries` or `action.query`, gemini
   `groundingMetadata.webSearchQueries`, perplexity `search_results.queries`, and
   anthropic `server_tool_use` `input.query`.
+- `aicm report`, `aicm compare` and `aicm trends` accept `--question-set-version`
+  and `--question-set-sha256` and narrow the runs before grouping, so one question
+  set can be read on its own when a stage was reused after the set changed. The
+  hash takes the full sha256 or a prefix that identifies one recorded hash (8+
+  hexadecimal characters; the twelve characters a report name prints are enough).
+  The group key stays provider × model × stage: the filter is applied in the run
+  query, next to the period and the provider / model / stage filters. An ambiguous
+  prefix exits 2 (`question_set_ambiguous`) with the candidates, a value that
+  cannot be a hash exits 2 (`usage`), and a filter that matches nothing is the
+  same "no runs" report any other filter gives (D32).
 
 ### Changed
 
+- The report file name names every question set hash the report aggregated
+  (`qs-<hash>+<hash>`, and `unrecorded` for runs that recorded no question set)
+  instead of the first hash in value order. A report that mixes question sets no
+  longer carries a single set's name; a report of one set keeps the same name as
+  before (D32).
+- `report --json` `conditions` carries `question_set_unrecorded` (true when at
+  least one run recorded no question set hash). It is an addition; the existing
+  fields keep their meaning. The Markdown mixed-conditions warning points at
+  `--question-set-version` / `--question-set-sha256` when a question set is what
+  differs.
 - `aicm questions import` and `questions add` reactivate a stored question that
   was deactivated; the init warning about questions missing from a replacement
   set now points at `questions import --prune`. `aicm run` with no active
