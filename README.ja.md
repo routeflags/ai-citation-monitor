@@ -332,11 +332,11 @@ Phase 1 は **CLI専用**で、OpenAI・Gemini・Anthropic・Perplexity・Grok�
 
 `aicm` は株式会社旗指物が公開しています。このツールは無料のオープンソース（Apache-2.0）です。実際の計測は自分の API キーで行い、プロバイダーの API 利用料がかかります。
 
-## Philosophy
+## フィロソフィー
 
-This column outlines the principles that guide how we engage with OSS. These principles are the reason we continue our day-to-day OSS activities and writing. It reframes long-unreviewed social structures as a form of technical debt. We would be glad if you take a look.
+このコラムは、私たちが OSS とどう向き合うかを決めている原則をまとめたものです。この原則があるからこそ、私たちは日々の OSS 活動と執筆を続けています。長らく見直されてこなかった社会の仕組みを、技術的負債として捉え直した内容です。ぜひご覧ください。
 
-- [Engineering Blog: Society Also Has Technical Debt](https://www.thch-vape.shop/guide/column/git-log--oneline--all--society)
+- [エンジニアブログ：社会にも、技術的負債がある。](https://www.thch-vape.shop/guide/column/git-log--oneline--all--society)
 
 ## 関連記事
 
