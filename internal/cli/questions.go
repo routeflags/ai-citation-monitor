@@ -28,14 +28,16 @@ type questionImportOptions struct {
 	dryRun   bool
 	strict   bool
 	language string
+	prune    bool
 }
 
 func (a *App) questionsCommand() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "questions",
-		Short: "Manage the fixed question set (add / list / import)",
+		Short: "Manage the fixed question set (add / list / import / deactivate / activate)",
 	}
-	cmd.AddCommand(a.questionsAddCommand(), a.questionsListCommand(), a.questionsImportCommand())
+	cmd.AddCommand(a.questionsAddCommand(), a.questionsListCommand(), a.questionsImportCommand(),
+		a.questionActiveCommand(true), a.questionActiveCommand(false))
 	return cmd
 }
 
@@ -90,43 +92,67 @@ func (a *App) questionsAddCommand() *cobra.Command {
 }
 
 func (a *App) questionsListCommand() *cobra.Command {
-	return &cobra.Command{
+	var all bool
+	cmd := &cobra.Command{
 		Use:   "list",
 		Short: "List the stored questions",
 		RunE: func(cmd *cobra.Command, args []string) error {
-			cfg, err := a.LoadConfig()
-			if err != nil {
-				return err
-			}
-			db, err := a.OpenDB(cfg)
-			if err != nil {
-				return err
-			}
-			defer db.Close()
-			ctx := cmd.Context()
-			project, err := a.RequireProject(ctx, db)
-			if err != nil {
-				return err
-			}
-			questions, err := db.Questions(ctx, project.ID)
-			if err != nil {
-				return failf(ExitConfig, "db_unavailable", "%v", err)
-			}
-			if a.JSON {
-				return a.PrintJSON(map[string]any{"questions": questions, "total": len(questions)})
-			}
-			if len(questions) == 0 {
-				fmt.Fprintln(a.Out, "no questions yet (import a question set with `aicm questions import --file ...`)")
-				return nil
-			}
-			fmt.Fprintln(a.Out, a.styles().header("%-6s %-14s %-16s %s", "id", "version", "category", "text"))
-			for _, q := range questions {
-				fmt.Fprintf(a.Out, "%-6s %-14s %-16s %s\n", q.Key, q.Version, q.Category, q.Text)
-			}
-			fmt.Fprintf(a.Out, "\ntotal: %d\n", len(questions))
-			return nil
+			return a.runQuestionsList(cmd, all)
 		},
 	}
+	cmd.Flags().BoolVar(&all, "all", false, "include inactive questions")
+	return cmd
+}
+
+func (a *App) runQuestionsList(cmd *cobra.Command, all bool) error {
+	cfg, err := a.LoadConfig()
+	if err != nil {
+		return err
+	}
+	db, err := a.OpenDB(cfg)
+	if err != nil {
+		return err
+	}
+	defer db.Close()
+	ctx := cmd.Context()
+	project, err := a.RequireProject(ctx, db)
+	if err != nil {
+		return err
+	}
+	questions, err := db.Questions(ctx, project.ID)
+	if all {
+		questions, err = db.AllQuestions(ctx, project.ID)
+	}
+	if err != nil {
+		return failf(ExitConfig, "db_unavailable", "%v", err)
+	}
+	if a.JSON {
+		return a.PrintJSON(map[string]any{"questions": questions, "total": len(questions)})
+	}
+	if len(questions) == 0 {
+		fmt.Fprintln(a.Out, "no questions yet (import a question set with `aicm questions import --file ...`)")
+		return nil
+	}
+	if all {
+		fmt.Fprintln(a.Out, a.styles().header("%-6s %-14s %-16s %-7s %s", "id", "version", "category", "active", "text"))
+		for _, q := range questions {
+			fmt.Fprintf(a.Out, "%-6s %-14s %-16s %-7t %s\n", q.Key, q.Version, q.Category, q.Active, q.Text)
+		}
+		active := 0
+		for _, q := range questions {
+			if q.Active {
+				active++
+			}
+		}
+		fmt.Fprintf(a.Out, "\ntotal: %d (active: %d, inactive: %d)\n", len(questions), active, len(questions)-active)
+		return nil
+	}
+	fmt.Fprintln(a.Out, a.styles().header("%-6s %-14s %-16s %s", "id", "version", "category", "text"))
+	for _, q := range questions {
+		fmt.Fprintf(a.Out, "%-6s %-14s %-16s %s\n", q.Key, q.Version, q.Category, q.Text)
+	}
+	fmt.Fprintf(a.Out, "\ntotal: %d\n", len(questions))
+	return nil
 }
 
 func (a *App) questionsImportCommand() *cobra.Command {
@@ -146,10 +172,20 @@ version columns.
 smaller stage must also be in the next larger one (smoke <= initial <= regular).
 Without it a broken nesting only warns, and the stage sets stop meaning the same
 thing between runs, so the coverage denominator is no longer comparable. CSV has
-no stages, so --strict changes nothing there.`,
+no stages, so --strict changes nothing there.
+
+--prune deactivates active questions that are not in the imported set. The rows
+stay: existing runs still reference them, and they can be re-activated later.
+--prune cannot be combined with --stage, because importing one stage would
+deactivate the questions of every other stage. --check and --dry-run write
+nothing, so they prune nothing either.`,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if opts.file == "" {
 				return failf(ExitConfig, "usage", "--file is required")
+			}
+			if opts.prune && opts.stage != "" {
+				return failf(ExitConfig, "usage",
+					"--prune cannot be combined with --stage (it would deactivate every question outside the stage)")
 			}
 			ext := strings.ToLower(filepath.Ext(opts.file))
 			switch ext {
@@ -169,6 +205,7 @@ no stages, so --strict changes nothing there.`,
 	flags.BoolVar(&opts.dryRun, "dry-run", false, "validate everything but do not write")
 	flags.BoolVar(&opts.strict, "strict", false, "treat the stage nesting warning as an error (exit 1, nothing is written)")
 	flags.StringVar(&opts.language, "language", "", "language for CSV rows that do not set one")
+	flags.BoolVar(&opts.prune, "prune", false, "deactivate stored questions that are missing from the imported set (rows are kept)")
 	return cmd
 }
 
@@ -220,6 +257,10 @@ func (a *App) importYAML(cmd *cobra.Command, opts questionImportOptions) error {
 	if err != nil {
 		return err
 	}
+	deactivated, err := a.pruneQuestions(ctx, db, project.ID, questions, opts.prune)
+	if err != nil {
+		return err
+	}
 	status, err := db.RecordQuestionSet(ctx, project.ID, set.SetVersion, set.SHA256, opts.file,
 		strings.TrimSpace(set.BrandTermsStatus))
 	if err != nil {
@@ -230,18 +271,7 @@ func (a *App) importYAML(cmd *cobra.Command, opts questionImportOptions) error {
 		return failf(ExitConfig, "db_unavailable", "%v", err)
 	}
 	a.warnOnBrandTermsMismatch(recordedStatus, set.BrandTermsStatus)
-
-	if a.JSON {
-		return a.PrintJSON(map[string]any{
-			"inserted": inserted, "updated": updated, "question_set": status,
-			"sha256": set.SHA256, "set_version": set.SetVersion,
-			"brand_terms_status": recordedStatus,
-		})
-	}
-	fmt.Fprintf(a.Out, "questions: inserted=%d updated=%d question_set=%s\n", inserted, updated, status)
-	fmt.Fprintf(a.Out, "sha256: %s\n", set.SHA256)
-	fmt.Fprintf(a.Out, "brand terms status: %s\n", brandTermsStatusDisplay(recordedStatus))
-	return nil
+	return a.printYAMLImportResult(set, inserted, updated, deactivated, status, recordedStatus, opts.prune)
 }
 
 // questionsToImport returns the questions to write: the whole set, or the ones of
@@ -331,20 +361,7 @@ func (a *App) importCSV(cmd *cobra.Command, opts questionImportOptions) error {
 	if err != nil {
 		return failf(ExitGeneral, "question_set_invalid", "%v", err)
 	}
-	problems := []string{}
-	seen := map[string]bool{}
-	for _, item := range questions {
-		if seen[item.Key] {
-			problems = append(problems, "duplicate id: "+item.Key)
-		}
-		seen[item.Key] = true
-		if !validCategory(item.Category) {
-			problems = append(problems, fmt.Sprintf("%s: unknown category %q", item.Key, item.Category))
-		}
-		if item.Language == "" {
-			item.Language = opts.language
-		}
-	}
+	problems := validateCSVQuestions(questions, opts.language)
 	if len(problems) > 0 {
 		for _, problem := range problems {
 			fmt.Fprintf(a.Err, "NG: %s\n", problem)
@@ -383,11 +400,145 @@ func (a *App) importCSV(cmd *cobra.Command, opts questionImportOptions) error {
 	if err != nil {
 		return err
 	}
-	if a.JSON {
-		return a.PrintJSON(map[string]any{"inserted": inserted, "updated": updated})
+	deactivated, err := a.pruneQuestions(ctx, db, project.ID, questions, opts.prune)
+	if err != nil {
+		return err
 	}
-	fmt.Fprintf(a.Out, "questions: inserted=%d updated=%d\n", inserted, updated)
+	return a.printCSVImportResult(inserted, updated, deactivated, opts.prune)
+}
+
+// validateCSVQuestions checks the rows CSV cannot validate by shape and fills
+// the language default. The slice is updated in place so the caller writes the
+// same values it validated.
+func validateCSVQuestions(questions []question.Question, language string) []string {
+	problems := []string{}
+	seen := map[string]bool{}
+	for index := range questions {
+		item := &questions[index]
+		if seen[item.Key] {
+			problems = append(problems, "duplicate id: "+item.Key)
+		}
+		seen[item.Key] = true
+		if !validCategory(item.Category) {
+			problems = append(problems, fmt.Sprintf("%s: unknown category %q", item.Key, item.Category))
+		}
+		if item.Language == "" {
+			item.Language = language
+		}
+	}
+	return problems
+}
+
+// printYAMLImportResult writes the import summary in the requested shape. The
+// prune counter appears only when --prune was passed, so the default output is
+// unchanged.
+func (a *App) printYAMLImportResult(set *question.Set, inserted, updated, deactivated int, status, recordedStatus string, prune bool) error {
+	if a.JSON {
+		document := map[string]any{
+			"inserted": inserted, "updated": updated, "question_set": status,
+			"sha256": set.SHA256, "set_version": set.SetVersion,
+			"brand_terms_status": recordedStatus,
+		}
+		if prune {
+			document["deactivated"] = deactivated
+		}
+		return a.PrintJSON(document)
+	}
+	fmt.Fprintf(a.Out, "questions: inserted=%d updated=%d", inserted, updated)
+	if prune {
+		fmt.Fprintf(a.Out, " deactivated=%d", deactivated)
+	}
+	fmt.Fprintf(a.Out, " question_set=%s\n", status)
+	fmt.Fprintf(a.Out, "sha256: %s\n", set.SHA256)
+	fmt.Fprintf(a.Out, "brand terms status: %s\n", brandTermsStatusDisplay(recordedStatus))
 	return nil
+}
+
+// printCSVImportResult is the CSV form of the import summary.
+func (a *App) printCSVImportResult(inserted, updated, deactivated int, prune bool) error {
+	if a.JSON {
+		document := map[string]any{"inserted": inserted, "updated": updated}
+		if prune {
+			document["deactivated"] = deactivated
+		}
+		return a.PrintJSON(document)
+	}
+	fmt.Fprintf(a.Out, "questions: inserted=%d updated=%d", inserted, updated)
+	if prune {
+		fmt.Fprintf(a.Out, " deactivated=%d", deactivated)
+	}
+	fmt.Fprintln(a.Out)
+	return nil
+}
+
+// pruneQuestions deactivates the stored questions missing from the imported set
+// when --prune is set. The rows and their versions stay so past runs keep their
+// question reference.
+func (a *App) pruneQuestions(ctx context.Context, db *sqlite.DB, projectID int64, items []question.Question, prune bool) (int, error) {
+	if !prune {
+		return 0, nil
+	}
+	keys := make([]string, 0, len(items))
+	for _, item := range items {
+		keys = append(keys, item.Key)
+	}
+	deactivated, err := db.DeactivateQuestionsExcept(ctx, projectID, keys)
+	if err != nil {
+		return 0, failf(ExitConfig, "db_write_failed", "%v", err)
+	}
+	return deactivated, nil
+}
+
+// questionActiveCommand builds the deactivate and activate commands. They flip
+// only the active flag of one question key; the row, its versions and past runs
+// stay.
+func (a *App) questionActiveCommand(active bool) *cobra.Command {
+	name := "deactivate"
+	past := "deactivated"
+	if active {
+		name = "activate"
+		past = "activated"
+	}
+	return &cobra.Command{
+		Use:   name + " <id>",
+		Short: strings.ToUpper(name[:1]) + name[1:] + " or reactivate one stored question by id",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			key := strings.TrimSpace(args[0])
+			if key == "" {
+				return failf(ExitConfig, "usage", "a question id is required")
+			}
+			cfg, err := a.LoadConfig()
+			if err != nil {
+				return err
+			}
+			db, err := a.OpenDB(cfg)
+			if err != nil {
+				return err
+			}
+			defer db.Close()
+			ctx := cmd.Context()
+			project, err := a.RequireProject(ctx, db)
+			if err != nil {
+				return err
+			}
+			found, changed, err := db.SetQuestionActive(ctx, project.ID, key, active)
+			if err != nil {
+				return failf(ExitConfig, "db_write_failed", "%v", err)
+			}
+			if !found {
+				return failf(ExitConfig, "question_not_found",
+					"no question with id %q (list stored questions with `aicm questions list --all`)", key)
+			}
+			if a.JSON {
+				return a.PrintJSON(map[string]any{
+					"question_key": key, "active": active, "changed": changed,
+				})
+			}
+			fmt.Fprintf(a.Out, "question: %s active=%t changed=%t (%s)\n", key, active, changed, past)
+			return nil
+		},
+	}
 }
 
 func toStoreQuestion(item question.Question) sqlite.Question {

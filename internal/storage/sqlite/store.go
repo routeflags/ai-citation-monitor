@@ -81,7 +81,8 @@ func (d *DB) UpsertQuestion(ctx context.Context, projectID int64, q Question) (Q
 		ON CONFLICT (project_id, question_key) DO UPDATE SET
 			text = excluded.text,
 			category = excluded.category,
-			language = excluded.language`,
+			language = excluded.language,
+			active = 1`,
 		projectID, q.Key, q.Text, q.Category, q.Language, now,
 	); err != nil {
 		return Question{}, fmt.Errorf("upsert question %q: %w", q.Key, err)
@@ -104,7 +105,17 @@ func (d *DB) UpsertQuestion(ctx context.Context, projectID int64, q Question) (Q
 
 // Questions lists the active questions of a project with their current version.
 func (d *DB) Questions(ctx context.Context, projectID int64) ([]Question, error) {
-	rows, err := d.sql.QueryContext(ctx, `
+	return d.questions(ctx, projectID, true)
+}
+
+// AllQuestions lists every stored question, active or inactive, so an operator
+// can see what was deactivated without losing the row.
+func (d *DB) AllQuestions(ctx context.Context, projectID int64) ([]Question, error) {
+	return d.questions(ctx, projectID, false)
+}
+
+func (d *DB) questions(ctx context.Context, projectID int64, activeOnly bool) ([]Question, error) {
+	sqlText := `
 		SELECT q.id, q.project_id, q.question_key, q.text, q.category, q.language, q.active,
 		       COALESCE((
 		           SELECT qv.version FROM question_versions qv
@@ -112,8 +123,12 @@ func (d *DB) Questions(ctx context.Context, projectID int64) ([]Question, error)
 		           ORDER BY qv.id DESC LIMIT 1
 		       ), '')
 		FROM questions q
-		WHERE q.project_id = ? AND q.active = 1
-		ORDER BY q.question_key`, projectID)
+		WHERE q.project_id = ?`
+	if activeOnly {
+		sqlText += ` AND q.active = 1`
+	}
+	sqlText += ` ORDER BY q.question_key`
+	rows, err := d.sql.QueryContext(ctx, sqlText, projectID)
 	if err != nil {
 		return nil, err
 	}
@@ -129,6 +144,59 @@ func (d *DB) Questions(ctx context.Context, projectID int64) ([]Question, error)
 		questions = append(questions, q)
 	}
 	return questions, rows.Err()
+}
+
+// SetQuestionActive updates only the active flag of one stored question key. The
+// row, its question_versions and every run that references it stay untouched,
+// because history keeps reading them. It returns found=false for an unknown id
+// and changed=false when the flag already had the requested value.
+func (d *DB) SetQuestionActive(ctx context.Context, projectID int64, key string, active bool) (found, changed bool, err error) {
+	var id int64
+	var current int
+	err = d.sql.QueryRowContext(ctx,
+		`SELECT id, active FROM questions WHERE project_id = ? AND question_key = ?`,
+		projectID, key).Scan(&id, &current)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, false, nil
+	}
+	if err != nil {
+		return false, false, err
+	}
+	if (current == 1) == active {
+		return true, false, nil
+	}
+	if _, err := d.sql.ExecContext(ctx,
+		`UPDATE questions SET active = ? WHERE id = ?`, boolInt(active), id); err != nil {
+		return false, false, err
+	}
+	return true, true, nil
+}
+
+// DeactivateQuestionsExcept clears active on the questions of a project whose
+// key is not in the imported set. The rows are kept so past runs still resolve
+// their question_id; only the plan stops including them. Keys must be non-empty:
+// an empty set would deactivate every stored question by accident.
+func (d *DB) DeactivateQuestionsExcept(ctx context.Context, projectID int64, keys []string) (int, error) {
+	if len(keys) == 0 {
+		return 0, fmt.Errorf("prune needs at least one question key")
+	}
+	args := make([]any, 0, len(keys)+1)
+	args = append(args, projectID)
+	for _, key := range keys {
+		args = append(args, key)
+	}
+	result, err := d.sql.ExecContext(ctx, `
+		UPDATE questions SET active = 0
+		WHERE project_id = ? AND active = 1
+		  AND question_key NOT IN (`+placeholders(len(keys))+`)`, args...)
+	if err != nil {
+		return 0, err
+	}
+	affected, err := result.RowsAffected()
+	if err != nil {
+		return 0, err
+	}
+	return int(affected), nil
 }
 
 // QuestionVersion returns the stored text of one question version.

@@ -308,7 +308,7 @@ func loadQuestions(ctx context.Context, db *sqlite.DB, projectID int64) ([]sqlit
 	}
 	if len(questions) == 0 {
 		return nil, failf(ExitConfig, "questions_missing",
-			"no questions stored; run `aicm questions import --file questions.yml` first")
+			"no active questions stored; run `aicm questions import --file questions.yml` first (or `aicm questions activate <id>`)")
 	}
 	return questions, nil
 }

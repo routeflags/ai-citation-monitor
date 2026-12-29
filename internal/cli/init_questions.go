@@ -406,7 +406,7 @@ func (a *App) warnQuestionsLeftActive(stored []sqlite.Question, set *question.Se
 		return
 	}
 	sort.Strings(left)
-	fmt.Fprintf(a.Err, "warning: %d stored question(s) are not in this set and stay active: %s (aicm run will still plan them)\n",
+	fmt.Fprintf(a.Err, "warning: %d stored question(s) are not in this set and stay active: %s (aicm run will still plan them; `aicm questions import --prune` deactivates questions absent from the imported set)\n",
 		len(left), strings.Join(left, ", "))
 }
 
