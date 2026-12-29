@@ -72,7 +72,7 @@ aicm version
 
 ### Go で入れる
 
-**Go 1.26.11 以上**（`go.mod` の指定）が必要です。
+**Go 1.27.5 以上**（`go.mod` の指定）が必要です。
 
 ```bash
 go install github.com/routeflags/ai-citation-monitor/cmd/aicm@latest

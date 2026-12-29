@@ -43,6 +43,11 @@ All notable changes to this project are documented here. The format follows
   questions names `questions activate <id>` as the recovery.
 - New error reasons: `question_not_found` (deactivate/activate an unknown
   question id) and `run_not_found` (`show --run` an unknown id).
+- The required Go version is 1.27.5 (per `go.mod`; older installs switch to it
+  automatically) and `golang.org/x/net` is v0.65.0 with `x/sys`, `x/term` and
+  `x/text` at the versions it requires. This clears the govulncheck findings on
+  the standard library (GO-2026-7049, GO-2026-7038, GO-2026-7051, GO-2026-7052)
+  and on `x/net` that made `make check`'s `vuln` step fail on the previous pins.
 
 ## [0.4.0] - 2026-12-04
 

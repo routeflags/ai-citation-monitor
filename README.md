@@ -77,7 +77,7 @@ The archive has no directory level: it holds `aicm`, `LICENSE`, the READMEs, `do
 
 ### With Go
 
-Go **1.26.11 or newer** (per `go.mod`):
+Go **1.27.5 or newer** (per `go.mod`):
 
 ```bash
 go install github.com/routeflags/ai-citation-monitor/cmd/aicm@latest
